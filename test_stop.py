@@ -4,7 +4,6 @@ import shutil
 import subprocess as sp
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 
@@ -64,3 +63,11 @@ class StopTest(unittest.TestCase):
             result=self.cli('stop'); self.assertNotEqual(result.returncode,0)
             self.assertNotIn('Traceback',result.stderr)
             self.call('tmux','new-window','-d','-t','tgai:','sleep 60',check=True)
+
+class TimeoutTest(unittest.TestCase):
+    def test_lock_timeout(self):
+        from unittest.mock import patch
+        import lifecycle
+        with patch.object(lifecycle,'tmux',return_value=sp.CompletedProcess([],1)), patch.object(lifecycle,'unlocked',return_value=False):
+            with self.assertRaisesRegex(SystemExit,'Таймаут'):
+                lifecycle.stop(None,None,timeout=.05)

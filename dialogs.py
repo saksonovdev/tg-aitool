@@ -12,6 +12,14 @@ def clean(value):
     return ''.join(c if c.isprintable() and not unicodedata.category(c).startswith('C') else ' ' for c in str(value or ''))
 
 
+def display_name(dialog):
+    if getattr(dialog.entity, 'deleted', False):
+        return f'{dialog.id} · Удалённый аккаунт'
+    name = clean(dialog.name).strip()
+    username = clean(getattr(dialog.entity, 'username', None)).strip().lstrip('@')
+    return name or ('@' + username if username else f'ID {dialog.id}')
+
+
 def kind(dialog, self_id):
     if dialog.id == self_id:
         return 'Избранное'
@@ -103,7 +111,7 @@ def main(cmd):
             label = kind(d,me.id)
             if cmd=='channels' and label!='Канал': continue
             if cmd=='groups' and label!='Группа': continue
-            rows[d.id] = label+' · '+clean(d.name)
+            rows[d.id] = label+' · '+display_name(d)
     finally:
         c.disconnect()
     if cmd=='permissions': permissions(rows,folders,dates)

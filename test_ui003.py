@@ -66,3 +66,17 @@ class PickerTests(unittest.IsolatedAsyncioTestCase):
             await pilot.press('escape')
         self.assertIsNone(app.return_value)
         self.assertEqual((app.chosen, app.writes), ({1}, {2}))
+
+class TabRenderingTests(unittest.IsolatedAsyncioTestCase):
+    async def test_flat_background(self):
+        app=Picker({1:'Личный · Анна'},set())
+        async with app.run_test(size=(48,29)) as pilot:
+            for _ in range(2):
+                await pilot.click('#tab3')
+                button=app.query_one('#tab3')
+                self.assertFalse(button.has_class('-active'))
+                colors={s.style.bgcolor for y in range(2) for s in button.render_line(y)}
+                self.assertEqual(len(colors),1)
+                button.focus()
+                await pilot.pause()
+                self.assertTrue(button.styles.text_style.underline)
