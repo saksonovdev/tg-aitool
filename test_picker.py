@@ -16,4 +16,17 @@ async def test_picker():
         await pilot.press('space','escape')
     assert cancel.return_value is None
 
+    tabs=Picker({1:'Канал · A',2:'Группа · B',3:'Личный · C',4:'Бот · D',5:'Избранное · E'},set())
+    async with tabs.run_test(size=(48,29)) as pilot:
+        await pilot.click('#tab1'); assert tabs.visible_ids==[1]
+        await pilot.press('space','/','a','enter','right'); assert tabs.visible_ids==[2]
+        await pilot.press('space','right'); assert tabs.visible_ids==[3,5]
+        await pilot.press('right'); assert tabs.visible_ids==[4]
+        await pilot.click('#tab5'); assert tabs.visible_ids==[1,2]
+        await pilot.press('space'); assert tabs.visible_ids==[2]
+        await pilot.click('#tab1'); assert tabs.search.value=='a' and tabs.visible_ids==[1]
+        await pilot.press('enter'); assert tabs.review and tabs.visible_ids==[2]
+        await pilot.press('enter')
+    assert tabs.return_value=={2}
+
 if __name__=='__main__': asyncio.run(test_picker())
