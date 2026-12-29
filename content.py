@@ -12,7 +12,10 @@ def render(node):
         return node['text']
     if kind == 'TextConcat':
         return ''.join(map(render, node['texts']))
-    if kind in ('RichMessage', 'PageBlockDetails'):
+    if kind == 'PageBlockDetails':
+        title = render(node['title']) if node.get('title') else ''
+        return '\n\n'.join(filter(None, [title, *map(render, node['blocks'])]))
+    if kind == 'RichMessage':
         return '\n\n'.join(filter(None, map(render, node['blocks'])))
     if kind in ('PageBlockParagraph', 'PageBlockHeader', 'PageBlockSubheader', 'PageBlockTitle', 'PageBlockSubtitle', 'PageBlockListItemText', 'PageListItemText', 'PageListOrderedItemText'):
         return render(node['text'])

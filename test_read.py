@@ -19,6 +19,12 @@ class FakeTelegram:
 
 
 class ReadContract(unittest.IsolatedAsyncioTestCase):
+    def test_details(self):
+        from telethon.tl import types as tl
+        block = tl.PageBlockDetails(title=tl.TextPlain('Important'), blocks=[tl.PageBlockParagraph(tl.TextPlain('body'))])
+        post = SimpleNamespace(message='', rich_message=RichMessage(block.to_dict()))
+        self.assertEqual(bridge.normalize(post)['text'], 'Important\n\nbody')
+
     async def test_read(self):
         fake=FakeTelegram()
         with patch.object(bridge,'client',fake), patch.object(bridge,'access',AsyncMock(return_value=({'-11':'ok'},{'-12':'write'}))):
