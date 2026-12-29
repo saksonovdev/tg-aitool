@@ -2,7 +2,7 @@
 import json, logging, os, sys, tempfile, unicodedata
 from pathlib import Path
 from telethon.sync import TelegramClient
-from telethon import functions, types
+from telethon import functions, types, utils
 
 BASE = Path.home() / '.config/tg-aitool'
 CONFIG = BASE / 'config.json'
@@ -22,30 +22,52 @@ def kind(dialog, self_id):
     return 'Бот' if getattr(dialog.entity, 'bot', False) else 'Личный'
 
 
-def permissions(rows):
+def in_folder(f,d,me):
+    def marked(field):
+        return {me if isinstance(p,types.InputPeerSelf) else utils.get_peer_id(p)
+                for p in getattr(f,field,[]) or []}
+    if d.id in marked('exclude_peers'): return False
+    if d.id in marked('include_peers') | marked('pinned_peers'): return True
+    if getattr(f,'exclude_archived',False) and d.archived: return False
+    if getattr(f,'exclude_read',False) and not (d.unread_count or d.dialog.unread_mark or d.unread_mentions_count): return False
+    if getattr(f,'exclude_muted',False):
+        import time
+        until=getattr(d.dialog.notify_settings,'mute_until',None)
+        if until and (until.timestamp() if hasattr(until,'timestamp') else until)>time.time(): return False
+    key={'Группа':'groups','Канал':'broadcasts','Бот':'bots'}.get(kind(d,me))
+    if not key: key='contacts' if getattr(d.entity,'contact',False) else 'non_contacts'
+    return bool(getattr(f,key,False))
+
+
+def permissions(rows,folders,dates):
     cfg = json.loads(CONFIG.read_text()) if CONFIG.exists() else {}
     ids = cfg.get('allowed_chat_ids', [])
     if not isinstance(ids, list) or not all(type(i) is int and i not in (0, 777000) for i in ids):
         sys.exit('Некорректный список: проверь tgai config')
+    w=cfg.get('write_chat_ids',[])
+    if not isinstance(w,list) or not all(type(i) is int and i not in (0,777000) for i in w):
+        sys.exit('Проверь write_chat_ids')
     old = set(ids)
     rows = dict(rows)
-    for i in old:
+    for i in old | set(w):
         rows.setdefault(i, 'Нет в списке диалогов')
     if not rows:
         sys.exit('Нет доступных чатов')
     from picker import Picker
-    new = Picker(rows,old).run()
-    if new is None or new == old:
+    selection = Picker(rows,old,w,folders,dates).run()
+    if selection is None:
         return print('Без изменений')
-    if not new <= rows.keys():
+    new,write=selection
+    if not (new | write) <= rows.keys() or not write-set(w) <= dates.keys():
         sys.exit('Ошибка выбора')
     if CONFIG.exists() and json.loads(CONFIG.read_text()) != cfg:
         sys.exit('Настройки изменены извне. Открой меню заново.')
     cfg['allowed_chat_ids'] = sorted(new)
+    cfg['write_chat_ids'] = sorted(write)
     with tempfile.NamedTemporaryFile('w',dir=CONFIG.parent,delete=False) as f:
         json.dump(cfg,f,ensure_ascii=False,indent=2); f.write('\n')
     os.replace(f.name,CONFIG)
-    print('Сохранено. Для запуска: tgai start' if new else 'Доступ закрыт, запуск запрещён.')
+    print(f'Сохранено: R={len(new)}, W={len(write)}. Чтение: tgai start · R/W: tgai bridge')
 
 
 def main(cmd):
@@ -69,15 +91,22 @@ def main(cmd):
                 if isinstance(folder, (types.DialogFilter, types.DialogFilterChatlist)):
                     print(folder.id,clean(getattr(folder.title,'text',folder.title)))
             return
+        dates={};filters=[];folders=[]
+        if cmd=='permissions':
+            filters=[f for f in c(functions.messages.GetDialogFiltersRequest()).filters if isinstance(f,(types.DialogFilter,types.DialogFilterChatlist))]
+            folders=[(clean(getattr(f.title,'text',f.title)),set()) for f in filters]
         for d in c.iter_dialogs(ignore_migrated=True):
             if d.id in (0,777000): continue
+            dates[d.id]=d.date.timestamp() if d.date else 0
+            for f,(_,members) in zip(filters,folders):
+                if in_folder(f,d,me.id):members.add(d.id)
             label = kind(d,me.id)
             if cmd=='channels' and label!='Канал': continue
             if cmd=='groups' and label!='Группа': continue
             rows[d.id] = label+' · '+clean(d.name)
     finally:
         c.disconnect()
-    if cmd=='permissions': permissions(rows)
+    if cmd=='permissions': permissions(rows,folders,dates)
     else:
         for i,name in rows.items(): print(i,name)
 

@@ -9,14 +9,14 @@ Install both repos side by side (e.g. in `~/devel/projects/gh/saksonovdev/`) as 
 - `tgai start` — upstream read-only HTTP MCP at http://127.0.0.1:8765/mcp. Restrictions are application-level, not Telegram account scopes.
 - `tgai token` — display the confidential Authorization header in your terminal.
 - `tgai status`, `tgai attach`, `tgai stop` — manage the MCP tmux session. Status does not check Telegram connectivity.
-- `tgai bridge` — optional alternative foreground mode on port 38761; uses AI Read / AI Post folders instead of numeric list. Explicitly added groups/channels and Saved Messages only. Sends plain text only after local confirmation. Not for simultaneous use with MCP. Type stop to exit.
-
-Folder filtering uses chigwell/telegram-mcp. The original prototype is preserved in the fork history (969243a). Tests use mock data, not a live Telegram account.
+- `tgai bridge` — foreground MCP at http://127.0.0.1:38761/mcp. Uses the numeric R/W lists. Type `stop` to exit. Do not run concurrently with `tgai start`.
 
 ## Выбор чатов в Termux
 
 Останови MCP перед работой с сессией. `tgai me` проверяет вход. В интерактивном терминале `tgai chats`, `tgai groups`, `tgai channels`, `tgai folders` показывают диалоги, группы, каналы и папки соответственно.
 
-`tgai permissions` — меню Textual (установка: `.venv/bin/python -m pip install -r requirements-ui.txt`). Нажми на строку или выбери её стрелками и нажми пробел. `[✓]` означает разрешённое чтение после сохранения. Поиск не сбрасывает выбор. Нажми «Далее» для проверки изменений с ID чатов, затем «Сохранить». Esc — назад или отмена. Пустой список блокирует запуск. Только для `tgai start`, не для `bridge`.
+`tgai permissions` — меню Textual (установка: `.venv/bin/python -m pip install -r requirements-ui.txt`). Первый квадрат или название — чтение (R), второй — запрос отправки (W). Клавиши `r`/пробел и `w` действуют в списке. «Выбрано» включает оба права. В обзоре +R/+W добавляют права, −R/−W снимают. Esc отменяет, «Сохранить» записывает полный результат.
 
-Вкладки: Все, Каналы, Группы, Личные (включая Избранное), Боты, Выбрано. Переключай касанием или стрелками ←/→ в списке. Запросы поиска независимы, выбор общий. «Далее» показывает изменения со всех вкладок.
+Вкладки: Все, Каналы, Группы, Личные (включая Избранное), Боты, Выбрано. Переключай касанием или ←/→. Поиск независим для каждой вкладки. «Все папки» показывает папки Telegram, «Недавние» переключает сортировку по активности и названию. Фильтры не выдают разрешений. Сброс очищает оба столбца во всех папках только после подтверждения и сохранения. Иконки рассчитаны на Nerd Fonts.
+
+`tgai start` читает только непустой `allowed_chat_ids` (R). `tgai bridge` использует тот же список для чтения и независимый `write_chat_ids` (W) для предложений. Прежние папки AI Read / AI Post больше не предоставляют доступ. Для отправки проверь получателя, ID и текст в Termux и вручную введи `send КОД` за 5 минут или `cancel`. Не доверяй агентам доступ к оболочке Termux, если требуется изолировать подтверждение и сессию от агента.

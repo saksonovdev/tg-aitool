@@ -7,7 +7,21 @@ from textual.widgets import Button, Input, OptionList, Static
 from textual.widgets.option_list import Option
 
 
+class ChatList(OptionList):
+    async def _on_click(self, event):
+        event.prevent_default()
+        index = event.style.meta.get('option')
+        if index is not None:
+            self.highlighted = index
+            point = event.get_content_offset(self)
+            self.app.pick(index, bool(point and 4 <= point.x < 7))
+
+
 class Picker(App):
+    ICONS = {'Канал': ('\uf0a1','#89b4fa'), 'Группа': ('\uf0c0','#cba6f7'),
+             'Личный': ('\uf007','#a6e3a1'), 'Бот': ('\uf121','#fab387'),
+             'Избранное': ('\uf005','#f9e2af')}
+
     FILTERS = ('Все', 'Каналы', 'Группы', 'Личные', 'Боты', 'Выбрано')
     TYPES = ((), ('Канал',), ('Группа',), ('Личный','Избранное'), ('Бот',), ())
     AUTO_FOCUS = "#chats"
@@ -22,6 +36,10 @@ class Picker(App):
     .tabs Button { min-width: 1; height: 2; border: none; padding: 0; background: #313244; color: #bac2de; }
     .tabs Button.current { background: #89b4fa; color: #11111b; text-style: bold; }
     #chats { scrollbar-size-vertical: 1; scrollbar-background: #181825; scrollbar-color: #585b70; }
+    #tools { height: 2; }
+    #tools Button { height: 2; border: none; padding: 0; min-width: 6; background: #45475a; }
+    #reset { color: #f38ba8; }
+    #folder { width: 2fr; }
     #hint { height: auto; color: #bac2de; }
     Horizontal { height: 3; }
     Button { width: 1fr; min-width: 8; }
@@ -31,10 +49,17 @@ class Picker(App):
                 Binding('enter','enter_key',priority=True),
                 Binding('slash','search')]
 
-    def __init__(self, rows, old):
+    def __init__(self, rows, old, writes=(), folders=(), dates=None):
         super().__init__()
         self.rows = rows
-        self.order = sorted(rows, key=lambda k: k not in old)
+        self.kind_order = 0
+        self.dates = dates or {}
+        self.order = sorted(rows,key=lambda k:-self.dates.get(k,0))
+        self.writes = set(writes)
+        self.before = set(writes)
+        self.folders = [('Все папки',None), *folders]
+        self.folder = 0
+        self.mode = ''
         self.old = set(old)
         self.chosen = set(old)
         self.review = False
@@ -50,7 +75,11 @@ class Picker(App):
                 for i in range(start, start+3):
                     yield Button(self.FILTERS[i], id=f'tab{i}', classes='current' if i==0 else '')
         yield Input(placeholder='Поиск по имени или ID',id='search')
-        yield OptionList(id='chats')
+        with Horizontal(id='tools'):
+            yield Button('Все папки',id='folder')
+            yield Button('Недавние',id='sort')
+            yield Button('Сброс',id='reset')
+        yield ChatList(id='chats')
         yield Static(id='hint')
         with Horizontal():
             yield Button('Отмена',id='back')
@@ -63,20 +92,43 @@ class Picker(App):
         self.chats.focus()
 
     def label(self, k):
-        yes = k in self.chosen
-        mark = ('+ Дать: ' if yes else '− Убрать: ') if self.review else ('[✓] ' if yes else '[ ] ')
-        text = Text(mark, style='bold #a6e3a1' if yes else ('#f38ba8' if self.review else '#a6adc8'))
-        text.append(self.rows[k],style='#cdd6f4')
+        text = Text(no_wrap=not self.review,overflow='ellipsis')
+        for col, selected, original, color in [('R',self.chosen,self.old,'#a6e3a1'),('W',self.writes,self.before,'#fab387')]:
+            on = k in selected
+            if self.review:
+                if on != (k in original):
+                    text.append(('+' if on else '−')+col+' ',style=color if on else '#f38ba8')
+            else:
+                text.append('['+(col if on else ' ')+'] ',style='bold '+color if on else '#9399b2')
+        kind,sep,name=self.rows[k].partition(' · ')
+        icon,color=self.ICONS.get(kind,('?','#cdd6f4'))
+        text.append(icon+' ',style=color)
+        text.append(name if sep else kind,style=color)
         if self.review: text.append(f' ({k})',style='#bac2de')
         return text
 
+    def changed(self):
+        return (self.chosen ^ self.old) | (self.writes ^ self.before)
+
     def counts(self):
-        changes = len(self.chosen ^ self.old)
-        self.query_one('#count',Static).update(f'Чтение: {len(self.chosen)}/{len(self.rows)} · Изменений: {changes}')
+        changes = len(self.changed())
+        self.query_one('#count',Static).update(f'R {len(self.chosen)} · W {len(self.writes)} · Изменено: {changes}')
         self.query_one('#ok',Button).disabled = not changes
 
+    def toolbar(self, action):
+        if self.review or self.mode: return
+        if action=='sort':
+            self.kind_order = (self.kind_order+1)%2
+            self.query_one('#sort',Button).label = 'А–Я' if self.kind_order else 'Недавние'
+            self.order = sorted(self.rows,key=lambda k:self.rows[k].split(' · ',1)[-1].casefold()) if self.kind_order else sorted(self.rows,key=lambda k:-self.dates.get(k,0))
+            self.refresh_list()
+        else:
+            self.mode=action
+            self.refresh_list()
+        self.chats.focus()
+
     def switch_tab(self, index):
-        if self.review: return
+        if self.review or self.mode: return
         self.queries[self.category] = self.search.value
         self.positions[self.category] = self.chats.highlighted or 0
         self.category = index % len(self.FILTERS)
@@ -89,10 +141,22 @@ class Picker(App):
 
     def refresh_list(self, position=0):
         q = self.search.value.strip().casefold()
-        delta = self.old ^ self.chosen
+        delta = self.changed()
+        for bar in self.query('.tabs, #tools'): bar.display = not (self.review or self.mode)
+        if self.mode:
+            self.search.display=False
+            self.chats.clear_options()
+            labels = [f'{title} ({len(ids & self.rows.keys()) if ids is not None else len(self.rows)})' for title,ids in self.folders] if self.mode=='folder' else ['Отмена','Снять R и W во ВСЕХ чатах']
+            self.chats.add_options([Option(Text(label)) for label in labels]); self.chats.highlighted=0
+            self.query_one('#hint',Static).update('Выбери папку' if self.mode=='folder' else 'Сброс всех прав? Затем проверь изменения.')
+            self.query_one('#back',Button).label='Назад';self.query_one('#ok',Button).label='Выбрать';self.query_one('#ok',Button).disabled=False
+            return
+        members=self.folders[self.folder][1]
+        self.query_one('#folder',Button).label=Text(self.folders[self.folder][0][:16])
         def matches(k):
             if self.review: return k in delta
-            if self.category == 5 and k not in self.chosen: return False
+            if members is not None and k not in members: return False
+            if self.category == 5 and k not in self.chosen and k not in self.writes: return False
             kinds = self.TYPES[self.category]
             if kinds and self.rows[k].partition(' · ')[0] not in kinds: return False
             return q in self.rows[k].casefold() or q in str(k)
@@ -104,7 +168,7 @@ class Picker(App):
         self.search.display = not self.review
         self.query_one('#back',Button).label = 'Назад' if self.review else 'Отмена'
         self.query_one('#ok',Button).label = 'Сохранить' if self.review else 'Далее'
-        hint = 'Проверь изменения · Esc назад' if self.review else f'{len(self.visible_ids)} · ← → вкладки · Пробел ✓'
+        hint = 'Проверь изменения · Esc назад' if self.review else f'1-й R: читать · 2-й W: запрос · {len(self.visible_ids)}'
         self.query_one('#hint',Static).update(hint if self.visible_ids else 'Ничего не найдено')
         self.counts()
 
@@ -112,32 +176,45 @@ class Picker(App):
         if not self.review: self.refresh_list()
 
     def on_option_list_option_selected(self,event):
-        if self.review: return
-        k = int(event.option.id)
-        self.chosen.symmetric_difference_update({k})
-        if self.category == 5:
+        self.pick(event.option_index)
+
+    def pick(self,index,write=False):
+        if self.review or index is None: return
+        if self.mode:
+            if self.mode=='folder': self.folder=index
+            elif index==1: self.chosen.clear(); self.writes.clear()
+            self.mode='';self.refresh_list();self.chats.focus();return
+        if index>=len(self.visible_ids): return
+        k=self.visible_ids[index]
+        (self.writes if write else self.chosen).symmetric_difference_update({k})
+        if self.category == 5 and k not in self.chosen and k not in self.writes:
             self.refresh_list(self.chats.highlighted or 0)
             return
         self.chats.replace_option_prompt(str(k),self.label(k))
         self.counts()
 
     def on_key(self,event):
-        if not self.review and self.focused is self.chats and event.key in ('left','right'):
+        if not self.review and not self.mode and self.focused is self.chats and event.key in ('w','r'):
+            event.stop();event.prevent_default();return self.pick(self.chats.highlighted,event.key=='w')
+        if not self.mode and not self.review and self.focused is self.chats and event.key in ('left','right'):
             event.stop(); event.prevent_default()
             return self.switch_tab(self.category + (1 if event.key=='right' else -1))
         if self.focused is self.chats and event.key=='space':
-            event.stop(); event.prevent_default(); self.chats.action_select()
+            event.stop(); event.prevent_default(); self.pick(self.chats.highlighted)
         elif self.focused is self.search and event.key=='down':
             event.stop(); event.prevent_default(); self.chats.focus()
 
     def action_search(self):
-        if not self.review: self.search.focus()
+        if not self.review and not self.mode: self.search.focus()
 
     def action_cancel(self):
+        if self.mode:
+            self.mode=''; self.refresh_list(); self.chats.focus();return
         if not self.review: return self.exit(None)
         self.review=False; self.refresh_list(); self.chats.focus()
 
     def action_enter_key(self):
+        if isinstance(self.focused,Button) and self.focused.id in ('folder','sort','reset'): return self.toolbar(self.focused.id)
         if isinstance(self.focused, Button) and self.focused.id.startswith('tab'):
             return self.switch_tab(int(self.focused.id[3:]))
         if self.focused is self.search: return self.chats.focus()
@@ -145,11 +222,13 @@ class Picker(App):
         self.advance()
 
     def advance(self):
-        if self.chosen == self.old: return
-        if self.review: return self.exit(set(self.chosen))
+        if self.mode: return self.pick(self.chats.highlighted)
+        if not self.changed(): return
+        if self.review: return self.exit((set(self.chosen),set(self.writes)))
         self.review=True; self.refresh_list(); self.chats.focus()
 
     def on_button_pressed(self,event):
+        if event.button.id in ('folder','sort','reset'): return self.toolbar(event.button.id)
         if event.button.id.startswith('tab'):
             return self.switch_tab(int(event.button.id[3:]))
         if event.button.id=='back': self.action_cancel()
