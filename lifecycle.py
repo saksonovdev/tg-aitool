@@ -1,13 +1,24 @@
 """Stop only a verified tgai server, without killing a session or unrelated panes."""
 import fcntl
 import os
+import errno
 from pathlib import Path
 import subprocess as sp
 import time
 
 
 def tmux(*args):
-    return sp.run(['tmux', *args], text=True, capture_output=True, timeout=2)
+    return sp.run(['tmux', *args], text=True, capture_output=True, timeout=2, env=dict(os.environ, LC_MESSAGES="C"))
+
+
+def running():
+    result=tmux('list-sessions','-F','#{session_name}')
+    if result.returncode==0:
+        return 'tgai' in result.stdout.splitlines()
+    error=(result.stderr or '').strip()
+    if error.startswith('no server running on ') or error.endswith(': '+os.strerror(errno.ENOENT)):
+        return False
+    raise SystemExit('Не удалось проверить сессии tmux. Остановка не подтверждена.')
 
 
 def unlocked(path):
@@ -41,13 +52,13 @@ def server_pane(server, lock):
 
 def stop(server, lock, timeout=8):
     try:
-        if tmux('has-session','-t','=tgai').returncode == 0:
+        if running():
             pane = server_pane(server,lock)
             if tmux('send-keys','-t',pane,'C-c').returncode:
                 raise SystemExit('Не удалось отправить Ctrl+C в панель сервера.')
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            if tmux('has-session','-t','=tgai').returncode and unlocked(lock):
+            if not running() and unlocked(lock):
                 return
             time.sleep(0.1)
         raise SystemExit('Таймаут: сессия или блокировка tgai ещё занята. Проверь tgai status.')

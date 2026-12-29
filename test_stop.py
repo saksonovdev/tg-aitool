@@ -68,6 +68,20 @@ class TimeoutTest(unittest.TestCase):
     def test_lock_timeout(self):
         from unittest.mock import patch
         import lifecycle
-        with patch.object(lifecycle,'tmux',return_value=sp.CompletedProcess([],1)), patch.object(lifecycle,'unlocked',return_value=False):
+        with patch.object(lifecycle,'tmux',return_value=sp.CompletedProcess([],0,stdout="other\n")), patch.object(lifecycle,'unlocked',return_value=False):
             with self.assertRaisesRegex(SystemExit,'Таймаут'):
                 lifecycle.stop(None,None,timeout=.05)
+
+    def test_denied_is_not_stopped(self):
+        from unittest.mock import patch
+        import lifecycle
+        with patch.object(lifecycle,'tmux',return_value=sp.CompletedProcess([],1,stderr='Permission denied')) as call:
+            with self.assertRaisesRegex(SystemExit,'не подтверждена'):
+                lifecycle.stop(None,None)
+            self.assertEqual(call.call_count,1)
+
+    def test_no_server(self):
+        from unittest.mock import patch
+        import lifecycle
+        with patch.object(lifecycle,'tmux',return_value=sp.CompletedProcess([],1,stderr='no server running on /tmp/example')):
+            self.assertFalse(lifecycle.running())
