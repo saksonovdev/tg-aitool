@@ -16,7 +16,8 @@ def lock():
 if cmd=='status':
     print('tgai:', 'tmux активен' if busy() else 'остановлен', '| auth.json:',A.is_file(),'| aitool.session:',S.is_file())
 elif cmd=='stop':
-    if busy():sp.run(['tmux','send-keys','-t','=tgai','C-c'],check=True)
+    from lifecycle import stop
+    stop(U/'.venv/bin/telegram-mcp',D/'lock')
 elif cmd=='attach':os.execlp('tmux','tmux','attach','-t','=tgai')
 elif cmd=='config':
     if not C.exists(): C.write_text('{"allowed_chat_ids": []}\n')

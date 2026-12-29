@@ -35,6 +35,11 @@ class Picker(App):
     .tabs { height: 2; }
     .tabs Button { min-width: 1; height: 2; border: none; padding: 0; background: #313244; color: #bac2de; }
     .tabs Button.current { background: #89b4fa; color: #11111b; text-style: bold; }
+    .tabs Button, .tabs Button:hover, .tabs Button:focus, .tabs Button.-active {
+        background-tint: transparent; tint: transparent; text-style: none;
+    }
+    .tabs Button:focus { text-style: underline; }
+    .tabs Button.current:focus { text-style: bold underline; }
     #chats { scrollbar-size-vertical: 1; scrollbar-background: #181825; scrollbar-color: #585b70; }
     #tools { height: 2; }
     #tools Button { height: 2; border: none; padding: 0; min-width: 6; background: #45475a; }
@@ -86,6 +91,8 @@ class Picker(App):
             yield Button('Далее',id='ok')
 
     def on_mount(self):
+        for button in self.query('.tabs Button'):
+            button.active_effect_duration = 0
         self.chats = self.query_one(OptionList)
         self.search = self.query_one(Input)
         self.refresh_list()
@@ -103,7 +110,7 @@ class Picker(App):
         kind,sep,name=self.rows[k].partition(' · ')
         icon,color=self.ICONS.get(kind,('?','#cdd6f4'))
         text.append(icon+' ',style=color)
-        text.append(name if sep else kind,style=color)
+        text.append((name if sep else kind).strip() or f'ID {k}',style=color)
         if self.review: text.append(f' ({k})',style='#bac2de')
         return text
 
