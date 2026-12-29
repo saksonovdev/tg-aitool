@@ -1,6 +1,7 @@
 import asyncio as aio, json, logging, os, secrets, sys, time, getpass, hmac, unicodedata, fcntl
 from pathlib import Path
 from telethon import TelegramClient, types, functions, utils
+from content import normalize
 from telegram_mcp.folder_allowlist import folder_members
 os.umask(0o077)
 D=Path.home()/'.config/tg-aitool'
@@ -56,7 +57,7 @@ async def run(name,a):
         n=a.get('limit',10); q=a.get('search','')
         if type(n)!=int or not 1<=n<=30 or not isinstance(q,str) or len(q)>120: raise ValueError()
         msgs=await client.get_messages(r[k],limit=n,**({'search':q} if q.strip() else {}))
-        return [dict(id=m.id,date=m.date.isoformat(),text=(m.message or '')[:4000]) for m in msgs if m and str(m.chat_id)==k]
+        return [dict(id=m.id,date=m.date.isoformat(),**normalize(m)) for m in msgs if m and str(m.chat_id)==k]
     if name=='tg_propose' and k in w:
         text=a['text']
         if not isinstance(text,str) or not text.strip() or len(text)>2000 or safe(text)!=text: raise ValueError()

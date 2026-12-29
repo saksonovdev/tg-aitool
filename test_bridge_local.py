@@ -11,7 +11,8 @@ async def test():
   except PermissionError:pass
   else:raise AssertionError()
  await b.run('tg_propose',{'chat_id':'-15','text':'test'});b.client.send_message.assert_not_called();await b.confirm('send wrong');b.access.return_value=[r,{}];await b.confirm('send '+b.pending['pin']);b.client.send_message.assert_not_called()
- async with await asyncio.start_server(b.http,'127.0.0.1',b.PORT):
+ async with await asyncio.start_server(b.http,'127.0.0.1',0) as server:
+  b.PORT=server.sockets[0].getsockname()[1]
   for key,method,status in [('bad','tools/list',401),('mock','initialize',200),('mock','tools/list',200)]:
    rd,wr=await asyncio.open_connection('127.0.0.1',b.PORT);body=json.dumps(dict(id=1,jsonrpc='2.0',method=method));wr.write(f'POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:{b.PORT}\r\nAuthorization: Bearer {key}\r\nContent-Length: {len(body)}\r\n\r\n{body}'.encode());res=await rd.read();assert int(res.split()[1])==status,res;wr.close()
  print('PASS: scopes, exclusions, wrong PIN, revocation, HTTP auth, initialize, tools/list')
