@@ -23,17 +23,24 @@ elif cmd=='config':
     print(C); print('allowed_chat_ids: числовые ID чатов. Пустой список запрещает запуск MCP.')
     if sys.stdin.isatty():os.execlp(os.getenv('EDITOR') or 'nano',os.getenv('EDITOR') or 'nano',str(C))
 elif cmd in ('mcptoken','token'):
-    if len(sys.argv)!=2:sys.exit('Использование: tgai mcptoken')
-    if not sys.stdout.isatty():sys.exit('Только в терминале')
-    if not T.exists():T.write_text(secrets.token_urlsafe(32))
-    print('Authorization: Bearer '+T.read_text().strip())
+    from account import token
+    if sys.argv[2:] not in ([],['renew']):sys.exit('Использование: tgai mcptoken [renew]')
+    renew = len(sys.argv)==3
+    if renew or not T.exists():
+        if busy():sys.exit('Сначала tgai stop')
+        guard=lock()
+    try: token(T,renew)
+    except (KeyboardInterrupt, EOFError):sys.exit('Отменено')
 elif cmd in ('me','chats','channels','groups','folders','permissions'):
     if not (A.is_file() and S.is_file()):sys.exit('Сначала tgai login')
     if busy():sys.exit('Сначала останови MCP: tgai stop')
     guard=lock();python=str(P/'.venv/bin/python')
     os.execv(python,[python,str(P/'dialogs.py'),cmd])
-elif cmd=='login':
-    guard=lock();os.execv(P/'.venv/bin/python',[str(P/'.venv/bin/python'),str(P/'login.py')])
+elif cmd in ('login','logout','auth','sessions'):
+    if sys.argv[2:] and not (cmd=='auth' and sys.argv[2:]==['set']):sys.exit('Неизвестный аргумент')
+    if busy():sys.exit('Сначала tgai stop')
+    guard=lock();python=str(P/'.venv/bin/python')
+    os.execv(python,[python,str(P/'login.py'),*sys.argv[1:]])
 elif cmd in ('start','_run','bridge'):
     if not (A.is_file() and S.is_file()):sys.exit('Сначала tgai login')
     if cmd!='bridge':
@@ -52,4 +59,4 @@ elif cmd in ('start','_run','bridge'):
     cfg=json.loads(A.read_text());env={k:v for k,v in os.environ.items() if not k.startswith(('TELEGRAM_','MCP_','PYTHON'))}
     env.update(TELEGRAM_API_ID=str(cfg['api_id']),TELEGRAM_API_HASH=cfg['api_hash'],TELEGRAM_SESSION_NAME=str(S),TELEGRAM_MCP_HTTP_TOKEN=key,TELEGRAM_EXPOSED_TOOLS='read-only',TELEGRAM_ALLOWED_CHAT_IDS=','.join(map(str,ids)),MCP_HOST='127.0.0.1',MCP_PORT='8765')
     os.execve(U/'.venv/bin/telegram-mcp',['telegram-mcp','--transport','http'],env)
-else:print('tgai login | me | chats | channels | groups | folders | permissions | config | start | status | attach | stop | mcptoken | bridge')
+else:print('tgai login | logout | auth [set] | sessions | me | chats | channels | groups | folders | permissions | config | start | status | attach | stop | mcptoken [renew] | bridge')
