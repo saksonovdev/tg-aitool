@@ -3,7 +3,7 @@ import os,sys,subprocess as sp,secrets,json,re,fcntl,time,shlex
 from pathlib import Path
 os.umask(0o077)
 D=Path.home()/'.config/tg-aitool'; D.mkdir(mode=0o700,parents=True,exist_ok=True)
-P=Path(__file__).resolve().parent; U=Path.home()/'telegram-mcp'
+P=Path(__file__).resolve().parent; U=P.parent/'telegram-mcp'
 C=D/'config.json'; T=D/'token'; A=D/'auth.json'; S=D/'aitool.session'
 cmd=sys.argv[1] if len(sys.argv)>1 else 'help'
 def busy():
@@ -26,6 +26,11 @@ elif cmd=='token':
     if not sys.stdout.isatty():sys.exit('Только в терминале')
     if not T.exists():T.write_text(secrets.token_urlsafe(32))
     print('Authorization: Bearer '+T.read_text().strip())
+elif cmd in ('me','chats','channels','groups','folders','permissions'):
+    if not (A.is_file() and S.is_file()):sys.exit('Сначала tgai login')
+    if busy():sys.exit('Сначала останови MCP: tgai stop')
+    guard=lock();python=str(P/'.venv/bin/python')
+    os.execv(python,[python,str(P/'dialogs.py'),cmd])
 elif cmd=='login':
     guard=lock();os.execv(P/'.venv/bin/python',[str(P/'.venv/bin/python'),str(P/'login.py')])
 elif cmd in ('start','_run','bridge'):
@@ -46,4 +51,4 @@ elif cmd in ('start','_run','bridge'):
     cfg=json.loads(A.read_text());env={k:v for k,v in os.environ.items() if not k.startswith(('TELEGRAM_','MCP_','PYTHON'))}
     env.update(TELEGRAM_API_ID=str(cfg['api_id']),TELEGRAM_API_HASH=cfg['api_hash'],TELEGRAM_SESSION_NAME=str(S),TELEGRAM_MCP_HTTP_TOKEN=key,TELEGRAM_EXPOSED_TOOLS='read-only',TELEGRAM_ALLOWED_CHAT_IDS=','.join(map(str,ids)),MCP_HOST='127.0.0.1',MCP_PORT='8765')
     os.execve(U/'.venv/bin/telegram-mcp',['telegram-mcp','--transport','http'],env)
-else:print('tgai login | config | start | status | attach | stop | token | bridge')
+else:print('tgai login | me | chats | channels | groups | folders | permissions | config | start | status | attach | stop | token | bridge')
