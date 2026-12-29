@@ -6,3 +6,7 @@
 - Для каждого исправления — воспроизводимый тест. В CI и локальных проверках только фикстуры, FakeTelegram и loopback. Запусти `bash check.sh` с нужным Python в PATH. Обнови README и получи независимое ревью текущего SHA. Не сливай без согласования и зелёного CI.
 
 Перед началом см. [правила итерации](docs/development.md), [контракты](docs/contracts.md) и [условия интеграции](docs/quality-gates.md).
+
+## TG_AITool — граница MCP
+
+Единственный целевой MCP-сервер — `saksonovdev/telegram-mcp`. Не реализуй новые серверные инструменты в `tg-aitool`. См. [ADR-0001](docs/decisions/0001-mcp-server.md).
