@@ -1,5 +1,7 @@
 # tg-aitool (`tgai`)
 
+[Руководство разработчика и правила работы агентов](docs/README.md)
+
 Termux CLI for [telegram-mcp](https://github.com/saksonovdev/telegram-mcp). Experimental, not a sandbox. Keep the Telegram session private. Any application or agent with shell access to Termux can access it.
 
 Install both repos side by side (e.g. in `~/devel/projects/gh/saksonovdev/`) as `telegram-mcp` and `tg-aitool`. Each needs `.venv` with the sibling telegram-mcp package and its dependencies installed. Put a symlink to `~/devel/projects/gh/saksonovdev/tg-aitool/tgai` on PATH (Python 3). Requires tmux, nano or EDITOR.
