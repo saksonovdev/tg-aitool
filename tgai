@@ -22,7 +22,8 @@ elif cmd=='config':
     if not C.exists(): C.write_text('{"allowed_chat_ids": []}\n')
     print(C); print('allowed_chat_ids: числовые ID чатов. Пустой список запрещает запуск MCP.')
     if sys.stdin.isatty():os.execlp(os.getenv('EDITOR') or 'nano',os.getenv('EDITOR') or 'nano',str(C))
-elif cmd=='token':
+elif cmd in ('mcptoken','token'):
+    if len(sys.argv)!=2:sys.exit('Использование: tgai mcptoken')
     if not sys.stdout.isatty():sys.exit('Только в терминале')
     if not T.exists():T.write_text(secrets.token_urlsafe(32))
     print('Authorization: Bearer '+T.read_text().strip())
@@ -51,4 +52,4 @@ elif cmd in ('start','_run','bridge'):
     cfg=json.loads(A.read_text());env={k:v for k,v in os.environ.items() if not k.startswith(('TELEGRAM_','MCP_','PYTHON'))}
     env.update(TELEGRAM_API_ID=str(cfg['api_id']),TELEGRAM_API_HASH=cfg['api_hash'],TELEGRAM_SESSION_NAME=str(S),TELEGRAM_MCP_HTTP_TOKEN=key,TELEGRAM_EXPOSED_TOOLS='read-only',TELEGRAM_ALLOWED_CHAT_IDS=','.join(map(str,ids)),MCP_HOST='127.0.0.1',MCP_PORT='8765')
     os.execve(U/'.venv/bin/telegram-mcp',['telegram-mcp','--transport','http'],env)
-else:print('tgai login | me | chats | channels | groups | folders | permissions | config | start | status | attach | stop | token | bridge')
+else:print('tgai login | me | chats | channels | groups | folders | permissions | config | start | status | attach | stop | mcptoken | bridge')

@@ -134,11 +134,11 @@ async def main():
             if len(peers)==len(wanted):break
         r,w=await access();print('R:',len(r),'W:',len(w))
         async with await aio.start_server(http,'127.0.0.1',PORT) as server:
-            print('http://127.0.0.1:38761/mcp | token — показать заголовок, stop — остановить')
+            print('http://127.0.0.1:38761/mcp | mcptoken — показать заголовок, stop — остановить')
             while True:
                 line=(await aio.to_thread(sys.stdin.readline)).strip()
                 if line in ('','stop'):break
-                if line=='token':print('Authorization: Bearer '+token);continue
+                if line in ('mcptoken','token'):print('Authorization: Bearer '+token);continue
                 try: msg=await confirm(line)
                 except Exception:msg='Ошибка: проверь Telegram перед повтором'
                 print(msg);audit(msg)

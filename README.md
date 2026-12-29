@@ -7,7 +7,7 @@ Install both repos side by side (e.g. in `~/devel/projects/gh/saksonovdev/`) as 
 - `tgai login` — interactive Telethon login. Data lives outside Git in ~/.config/tg-aitool.
 - `tgai config` — configure explicit signed numeric chat IDs (`{"allowed_chat_ids":[-1001234567890]}`). Empty list prevents startup. Restart after changes.
 - `tgai start` — upstream read-only HTTP MCP at http://127.0.0.1:8765/mcp. Restrictions are application-level, not Telegram account scopes.
-- `tgai token` — display the confidential Authorization header in your terminal.
+- `tgai mcptoken` (alias: `tgai token`) — display the confidential Authorization header in your terminal.
 - `tgai status`, `tgai attach`, `tgai stop` — manage the MCP tmux session. Status does not check Telegram connectivity.
 - `tgai bridge` — foreground MCP at http://127.0.0.1:38761/mcp. Uses the numeric R/W lists. Type `stop` to exit. Do not run concurrently with `tgai start`.
 
