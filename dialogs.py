@@ -1,5 +1,5 @@
 """Local Telegram account and read allowlist UI. Never exposed as MCP tools."""
-import json, logging, os, subprocess, sys, tempfile, unicodedata
+import json, logging, os, sys, tempfile, unicodedata
 from pathlib import Path
 from telethon.sync import TelegramClient
 from telethon import functions, types
@@ -33,24 +33,14 @@ def permissions(rows):
         rows.setdefault(i, 'Нет в списке диалогов')
     if not rows:
         sys.exit('Нет доступных чатов')
-    lines = [f'{i}\t{"[+]" if i in old else "[ ]"} {rows[i]}' for i in sorted(rows, key=lambda k: k not in old)]
-    env = {k:v for k,v in os.environ.items() if not k.startswith('FZF_')}
-    result = subprocess.run(['fzf','--multi','--layout=reverse','--delimiter=\t','--with-nth=2,1',
-        '--header=[+] уже разрешено · Tab: изменить доступ · Enter: обзор · Esc: отмена',
-        '--prompt=Поиск > '], input='\n'.join(lines)+'\n', stdout=subprocess.PIPE, text=True, env=env)
-    if result.returncode in (1,130):
+    from picker import Picker
+    new = Picker(rows,old).run()
+    if new is None or new == old:
         return print('Без изменений')
-    result.check_returncode()
-    changes = {int(line.split('\t')[0]) for line in result.stdout.splitlines()}
-    if not changes or not changes <= rows.keys():
-        sys.exit('Нет корректного выбора')
-    new = old ^ changes
-    print('Изменения доступа на чтение:')
-    for i in sorted(changes):
-        print('Разрешить:' if i in new else 'Убрать:', rows[i], i)
-    print('Всего после сохранения:',len(new))
-    if input('Сохранить? [да/N] ').strip().lower() not in ('да','y'):
-        return print('Без изменений')
+    if not new <= rows.keys():
+        sys.exit('Ошибка выбора')
+    if CONFIG.exists() and json.loads(CONFIG.read_text()) != cfg:
+        sys.exit('Настройки изменены извне. Открой меню заново.')
     cfg['allowed_chat_ids'] = sorted(new)
     with tempfile.NamedTemporaryFile('w',dir=CONFIG.parent,delete=False) as f:
         json.dump(cfg,f,ensure_ascii=False,indent=2); f.write('\n')
