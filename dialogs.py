@@ -75,7 +75,7 @@ def permissions(rows,folders,dates):
     with tempfile.NamedTemporaryFile('w',dir=CONFIG.parent,delete=False) as f:
         json.dump(cfg,f,ensure_ascii=False,indent=2); f.write('\n')
     os.replace(f.name,CONFIG)
-    print(f'Сохранено: R={len(new)}, W={len(write)}. Чтение: tgai start · R/W: tgai bridge')
+    print(f'Сохранено: R={len(new)}, W={len(write)}. Запуск: tgai start · только чтение')
 
 
 def main(cmd):

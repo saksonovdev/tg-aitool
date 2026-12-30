@@ -151,32 +151,27 @@ def stage(tag):
 
 
 def command(args):
+    if args not in (['version'],['update'],['update','--check']):raise ValueError('Недопустимая команда')
     key,previous=slots()
     cli=active(key)
-    if args==['rollback']:
-        if not key and not previous:raise ValueError('Нет предыдущей установки')
-        dest=active(previous)
-        verify(dest)
-        print('Вернуться к',previous or 'исходной рабочей копии')
-    else:
-        version,sha=pair(cli)
-        label = version if key else f'dev (цель {version})'
-        print(f'tgai-tool {label}')
-        print(f'telegram-mcp git-{sha[:12]}')
-        if args==['version']:return
-        if args not in (['update'],['update','--check']):raise ValueError('tgai update [--check]')
-        tag=latest()
-        if not tag:return print('Стабильных релизов пока нет.')
-        if not newer(tag,version if key else '0.0.0'):return print('Обновлений нет.')
-        print('Доступно:',tag)
-        if '--check' in args:return
+    version,sha=pair(cli)
+    label = version if key else f'dev (цель {version})'
+    print(f'tgai-tool {label}')
+    print(f'telegram-mcp git-{sha[:12]}')
+    if args==['version']:return
+    if args not in (['update'],['update','--check']):raise ValueError('tgai update [--check]')
+    tag=latest()
+    if not tag:return print('Стабильных релизов пока нет.')
+    if not newer(tag,version if key else '0.0.0'):return print('Обновлений нет.')
+    print('Доступно:',tag)
+    if '--check' in args:return
     if not sys.stdin.isatty() or input('Переключить пару? [да/N] ').strip().lower() not in ('да','y'):
         return print('Без изменений')
     if args==['update'] and not key:
         STORE.mkdir(parents=True,exist_ok=True,mode=0o700)
         record(ROOT).write_text(json.dumps(identity(ROOT)))
     verify(cli)
-    target=previous if args==['rollback'] else stage(tag)
+    target=stage(tag)
     switch(target,key,previous)
     print('Пара переключена. Проверь tgai version.')
 
