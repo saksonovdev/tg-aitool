@@ -160,7 +160,9 @@ def command(args):
         print('Вернуться к',previous or 'исходной рабочей копии')
     else:
         version,sha=pair(cli)
-        print('TG_AITool',version if key else 'dev (цель '+version+')','· MCP pin',sha[:12])
+        label = version if key else f'dev (цель {version})'
+        print(f'{"TG_AITool:":<12}{label}')
+        print(f'{"MCP pin:":<12}{sha[:12]}')
         if args==['version']:return
         if args not in (['update'],['update','--check']):raise ValueError('tgai update [--check]')
         tag=latest()
