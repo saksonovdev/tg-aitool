@@ -4,7 +4,21 @@
 
 Termux CLI for [telegram-mcp](https://github.com/saksonovdev/telegram-mcp). Experimental, not a sandbox. Keep the Telegram session private. Any application or agent with shell access to Termux can access it.
 
-Install both repos side by side (e.g. in `~/devel/projects/gh/saksonovdev/`) as `telegram-mcp` and `tg-aitool`. Each needs `.venv` with the sibling telegram-mcp package and its dependencies installed. Put a symlink to `~/devel/projects/gh/saksonovdev/tg-aitool/tgai` on PATH (Python 3). Requires tmux, nano or EDITOR.
+## Установка на ARM64 Android в Termux
+
+```bash
+pkg install git
+mkdir -p ~/devel/projects/gh/saksonovdev
+cd ~/devel/projects/gh/saksonovdev
+git clone https://github.com/saksonovdev/tg-aitool.git
+cd tg-aitool
+bash install.sh
+tgai version
+```
+
+Понадобятся сеть, место для сборки Rust, Python 3.11+ и актуальные пакеты Termux. Установщик запрашивает недостающие системные пакеты через pkg, собирает pydantic-core через maturin, проверяя SHA-256 исходника из uv.lock. MCP берётся из Git по release.json. Не устанавливай одноимённый пакет PyPI. Для совместимости с Android системные зависимости не полностью фиксированы; Telethon 1.46.0 соответствует CI. Повторный запуск проверяет существующие окружения, но не заменяет их. Если команда `tgai` уже существует и не является ссылкой на этот проект, остановись и проверь её вручную. Для отдельной проверки передай TGAI_BIN_DIR — существующий пустой каталог.
+
+Вход выполняется отдельно: `tgai login`, `tgai permissions`, `tgai start`, `tgai mcptoken`. В RikkaHub: имя `telegram`, Streamable HTTP, `http://127.0.0.1:8765/mcp`, заголовок Authorization. Не публикуй значение заголовка. При занятой сессии закрой меню прав, не запускай второй клиент. Для `tgai update` нужен авторизованный GitHub CLI (`gh auth login`).
 
 - `tgai login` — interactive Telethon login. Data lives outside Git in ~/.config/tg-aitool.
 - `tgai config` — configure explicit signed numeric chat IDs (`{"allowed_chat_ids":[-1001234567890]}`). Empty list prevents startup. Restart after changes.
