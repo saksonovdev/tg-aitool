@@ -147,3 +147,11 @@ class LockedVersionsTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class EntryPointTests(unittest.TestCase):
+    def test_refuse_directory_or_non_executable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            file=Path(tmp)/'tgai'
+            file.touch(mode=0o600)
+            for bad in (Path(tmp),file):
+                with self.assertRaises(ValueError):bootstrap.executable(bad)

@@ -59,14 +59,41 @@ def core(lock, py, version, directory):
     return wheel
 
 
-def check(path):
+def executable(path):
+    if path.is_symlink() or not path.is_file() or not os.access(path, os.X_OK):
+        raise ValueError(f'Нет исполняемого файла {path}')
+
+
+def check(path, server):
     py=path/'.venv/bin/python'
+    executable(path/'.venv/bin/telegram-mcp')
     run(py,'-I','-m','pip','check')
-    run(py,'-I','-c','from telegram_mcp.rich_format import render_rich; import telethon, mcp, PIL, pydantic_core')
+    run(py,'-I','-c',r"""
+from pathlib import Path
+import sys,json,importlib.metadata as md
+from urllib.parse import unquote,urlsplit
+src=Path(sys.argv[1]).resolve()
+dist=md.distribution('telegram-mcp')
+url=urlsplit(json.loads(dist.read_text('direct_url.json') or '{}').get('url',''))
+if url.scheme!='file' or Path(unquote(url.path)).resolve()!=src:
+    raise SystemExit('MCP установлен из другого источника')
+expected={p.relative_to(src) for p in (src/'telegram_mcp').rglob('*.py')}
+installed=Path(dist.locate_file('')).resolve()
+if not installed.is_relative_to(Path(sys.prefix).resolve()):
+    raise SystemExit('MCP установлен вне venv')
+if expected != {p.relative_to(installed) for p in (installed/'telegram_mcp').rglob('*.py')}:
+    raise SystemExit('Набор модулей MCP отличается от закреплённого')
+for name in expected | {Path('main.py'),Path('sanitize.py')}:
+    if (src/name).read_bytes() != (installed/name).read_bytes():
+        raise SystemExit(f'Версия модуля MCP не совпадает: {name}')
+from telegram_mcp.rich_format import render_rich
+import telethon,mcp,PIL,pydantic_core
+""",server)
 
 
 def install(cli, launcher):
     server=cli.parent/'telegram-mcp'
+    executable(cli/"tgai")
     _,sha=pair(cli)
     preflight(cli,server,launcher,sha)
     if not server.exists():
@@ -74,6 +101,7 @@ def install(cli, launcher):
         run('git','merge-base','--is-ancestor',sha,'origin/main',cwd=server)
         run('git','checkout','--detach',sha,cwd=server)
     preflight(cli,server,launcher,sha)
+    run('git','merge-base','--is-ancestor',sha,'origin/main',cwd=server)
     for path in (cli,server):
         if sp.check_output(['git','status','--porcelain','--untracked-files=normal'],cwd=path):
             raise ValueError(f'Не чистая копия {path}')
@@ -91,13 +119,15 @@ def install(cli, launcher):
                     if wheel is None:wheel=core(lock,py,versions['pydantic-core'],Path(tmp))
                     pip(py,wheel)
                     pip(py,server,'pydantic=='+versions['pydantic'],'mcp=='+versions['mcp'],'telethon==1.46.0',*(['-r',cli/'requirements-ui.txt'] if path==cli else []))
-                    check(path)
+                    check(path,server)
                 except BaseException:
                     shutil.rmtree(env,ignore_errors=True)
                     raise
-            else:check(path)
+            else:check(path,server)
     run(cli/'.venv/bin/python','-I','-c','import textual')
     if not os.access(server/'.venv/bin/telegram-mcp',os.X_OK):raise ValueError('Нет точки входа MCP')
+    with tempfile.TemporaryDirectory() as home:
+        sp.run([cli/'tgai','version'],env=dict(os.environ,HOME=home),check=True)
     if not launcher.is_symlink():launcher.symlink_to(cli/'tgai')
     print('Готово: tgai version → tgai login → tgai permissions → tgai start')
 
