@@ -1,5 +1,6 @@
 """Local diagnostics: do not read credentials or call Telegram."""
 import fcntl
+import os
 import http.client
 import shutil
 import subprocess as sp
@@ -9,8 +10,10 @@ import lifecycle
 
 
 def revision(path):
+    if not (path / ".git").exists():return "недоступна"
+    clean_env={k:v for k,v in os.environ.items() if not k.startswith("GIT_")}
     try:
-        return sp.check_output(['git','rev-parse','--short=12','HEAD'],cwd=path,
+        return sp.check_output(['git','rev-parse','--short=12','HEAD'],cwd=path,env=clean_env,
                                text=True,stderr=sp.DEVNULL,timeout=3).strip()
     except (OSError,sp.SubprocessError):
         return 'недоступна'

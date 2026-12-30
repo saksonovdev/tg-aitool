@@ -76,3 +76,18 @@ class DoctorTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+import unittest
+
+class RevisionIsolation(unittest.TestCase):
+    def test_revision_ignores_external_git_dir(self):
+        import os, subprocess, tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import diagnostics
+        root=Path(__file__).resolve().parent
+        env={k:v for k,v in os.environ.items() if not k.startswith('GIT_')}
+        want=subprocess.check_output(['git','rev-parse','--short=12','HEAD'],cwd=root,env=env,text=True).strip()
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,{'GIT_DIR':tmp}):
+            self.assertEqual(diagnostics.revision(root),want)
+            self.assertEqual(diagnostics.revision(root/'docs'),'недоступна')
