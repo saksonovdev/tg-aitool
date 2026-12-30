@@ -56,10 +56,21 @@ class SlotTests(TestCase):
     def test_service_recovery(self):
         self.enterContext(mock.patch.object(u,'LOCK',self.store.parent/'lock'))
         self.enterContext(mock.patch.object(u,'verify'))
-        self.enterContext(mock.patch.object(u.lifecycle,'running',side_effect=[True,False]))
+        self.enterContext(mock.patch.object(u.lifecycle,'running',side_effect=[True,False,False]))
         stop=self.enterContext(mock.patch.object(u.lifecycle,'stop'))
         start=self.enterContext(mock.patch.object(u,'start_checked',side_effect=[ValueError(),None]))
         with self.assertRaises(ValueError):u.switch('v0.2.0-test',None,None)
         stop.assert_called_once()
         self.assertEqual(start.call_count,2)
         self.assertEqual(u.slots(),[None,None])
+
+    def test_restore_selector_even_when_candidate_stop_fails(self):
+        self.enterContext(mock.patch.object(u,'LOCK',self.store.parent/'lock'))
+        self.enterContext(mock.patch.object(u,'verify'))
+        self.enterContext(mock.patch.object(u.lifecycle,'running',return_value=True))
+        self.enterContext(mock.patch.object(u.lifecycle,'stop',side_effect=[None,SystemExit('unverified pane')]))
+        start=self.enterContext(mock.patch.object(u,'start_checked',side_effect=ValueError('not healthy')))
+        with self.assertRaisesRegex(ValueError,'tmux'):
+            u.switch('v0.2.0-test',None,'v0.1.0-old')
+        start.assert_called_once()
+        self.assertEqual(u.slots(),[None,'v0.1.0-old'])

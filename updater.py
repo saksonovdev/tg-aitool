@@ -211,9 +211,16 @@ def switch(target,key,previous):
             changed=True
         if was_running:start_checked()
     except (Exception,SystemExit,KeyboardInterrupt) as error:
-        if changed:
-            if was_running and lifecycle.running():
+        try:
+            if changed and was_running and lifecycle.running():
                 lifecycle.stop(active(target).parent/'telegram-mcp/.venv/bin/telegram-mcp',LOCK)
-            activate(key,previous)
-        if was_running and lifecycle.unlocked(LOCK):start_checked()
+        except (SystemExit, Exception, KeyboardInterrupt) as failure:
+            raise ValueError('Не удалось подтвердить остановку нового MCP. Проверь tmux вручную; повторный запуск заблокирован.') from failure
+        finally:
+            # Restore the selector even if the new process cannot be stopped.
+            # Never launch a second server while the first might own the session.
+            if changed:
+                activate(key,previous)
+        if was_running and not lifecycle.running() and lifecycle.unlocked(LOCK):
+            start_checked()
         raise ValueError('Переключение не выполнено. Проверь tgai status.') from error
