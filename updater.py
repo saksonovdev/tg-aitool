@@ -161,8 +161,8 @@ def command(args):
     else:
         version,sha=pair(cli)
         label = version if key else f'dev (цель {version})'
-        print(f'{"TG_AITool:":<12}{label}')
-        print(f'{"MCP pin:":<12}{sha[:12]}')
+        print(f'tgai-tool {label}')
+        print(f'telegram-mcp git-{sha[:12]}')
         if args==['version']:return
         if args not in (['update'],['update','--check']):raise ValueError('tgai update [--check]')
         tag=latest()

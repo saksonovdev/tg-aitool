@@ -83,5 +83,5 @@ class SlotTests(TestCase):
             with mock.patch.object(u,'slots',return_value=[key,None]), mock.patch.object(u,'pair',return_value=('0.1.0','1234567890abcdef')), redirect_stdout(output):
                 u.command(['version'])
             rows=output.getvalue().splitlines()
-            self.assertEqual(rows,['TG_AITool:  '+value,'MCP pin:    1234567890ab'])
+            self.assertEqual(rows,['tgai-tool '+value,'telegram-mcp git-1234567890ab'])
             self.assertLessEqual(max(map(len,rows)),32)
