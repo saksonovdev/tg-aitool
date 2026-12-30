@@ -74,3 +74,14 @@ class SlotTests(TestCase):
             u.switch('v0.2.0-test',None,'v0.1.0-old')
         start.assert_called_once()
         self.assertEqual(u.slots(),[None,'v0.1.0-old'])
+
+    def test_mobile_version_columns(self):
+        import io
+        from contextlib import redirect_stdout
+        for key,value in [(None,'dev (цель 0.1.0)'),('v0.1.0-test','0.1.0')]:
+            output=io.StringIO()
+            with mock.patch.object(u,'slots',return_value=[key,None]), mock.patch.object(u,'pair',return_value=('0.1.0','1234567890abcdef')), redirect_stdout(output):
+                u.command(['version'])
+            rows=output.getvalue().splitlines()
+            self.assertEqual(rows,['TG_AITool:  '+value,'MCP pin:    1234567890ab'])
+            self.assertLessEqual(max(map(len,rows)),32)
