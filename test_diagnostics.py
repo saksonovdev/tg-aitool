@@ -74,11 +74,6 @@ class DoctorTests(unittest.TestCase):
         self.check_doctor(False)
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-import unittest
-
 class RevisionIsolation(unittest.TestCase):
     def test_revision_ignores_external_git_dir(self):
         import os, subprocess, tempfile
@@ -91,3 +86,7 @@ class RevisionIsolation(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ,{'GIT_DIR':tmp}):
             self.assertEqual(diagnostics.revision(root),want)
             self.assertEqual(diagnostics.revision(root/'docs'),'недоступна')
+
+
+if __name__ == '__main__':
+    unittest.main()
