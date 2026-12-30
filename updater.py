@@ -6,6 +6,11 @@ import shutil
 import subprocess as sp
 import sys
 import tempfile
+import venv
+import time
+import fcntl
+import http.client
+import lifecycle
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -43,7 +48,7 @@ def pair(path):
 
 def run(cwd,*args):
     return sp.run(args,cwd=cwd,check=True,timeout=300,text=True,stdout=sp.PIPE,
-                  env={**os.environ,'GIT_TERMINAL_PROMPT':'0','PIP_DISABLE_PIP_VERSION_CHECK':'1'}).stdout.strip()
+                  env={**{k:v for k,v in os.environ.items() if not k.startswith(('PIP_','PYTHON','TELEGRAM_','VIRTUAL_ENV'))},'PIP_CONFIG_FILE':os.devnull,'GIT_TERMINAL_PROMPT':'0','PIP_DISABLE_PIP_VERSION_CHECK':'1'}).stdout.strip()
 
 
 def slots():
@@ -77,7 +82,7 @@ def checkout(slot,repo):
     return slot/repo
 
 
-def verify(cli):
+def identity(cli):
     version,sha=pair(cli)
     server=cli.parent/'telegram-mcp'
     if run(server,'git','rev-parse','HEAD')!=sha:
@@ -85,9 +90,34 @@ def verify(cli):
     for path in (cli,server):
         if run(path,'git','status','--porcelain','--untracked-files=no'):
             raise ValueError('Локальные изменения в паре')
+    return [version,run(cli,'git','rev-parse','HEAD'),sha]
+
+
+def record(cli):
+    return STORE/('source.json' if cli==ROOT else cli.parent.name+'.json')
+
+
+def verify(cli):
+    if identity(cli)!=json.loads(record(cli).read_text()):
+        raise ValueError('Ревизия CLI или сервера изменилась')
+    server=cli.parent/'telegram-mcp'
+    if not os.access(server/'.venv/bin/telegram-mcp',os.X_OK):
+        raise ValueError('Отсутствует исполняемый файл MCP')
     run(server,server/'.venv/bin/python','-I','-c','from telegram_mcp.rich_format import render_rich; import telethon,mcp')
     run(cli,cli/'.venv/bin/python','-I','-c','import textual,telethon')
-    return version
+
+
+def prepare_env(source,dest):
+    venv.EnvBuilder(system_site_packages=True,with_pip=False).create(dest)
+    site=Path('lib')/f'python{sys.version_info.major}.{sys.version_info.minor}'/'site-packages'
+    if not (source/site).is_dir():raise ValueError('Нужна миграция Python')
+    for entry in (source/site).iterdir():
+        if entry.name in ('__pycache__','main.py','sanitize.py','telegram_mcp') or entry.name.startswith('telegram_mcp-') or entry.suffix=='.pth':continue
+        target=dest/site/entry.name
+        if entry.is_dir():shutil.copytree(entry,target,symlinks=False)
+        elif entry.is_file():shutil.copyfile(entry,target)
+    if Path(run(dest,dest/'bin/python','-I','-c','import sys;print(sys.prefix)')).resolve()!=dest.resolve():
+        raise ValueError('Не удалось изолировать окружение')
 
 
 def stage(tag):
@@ -107,11 +137,12 @@ def stage(tag):
             if (path/filename).read_bytes()!=(ROOT.parent/path.name/filename).read_bytes():
                 raise ValueError('Зависимости изменились. Нужна ручная миграция.')
         for path in (cli,server):
-            shutil.copytree(ROOT.parent/path.name/'.venv',path/'.venv',symlinks=True)
+            prepare_env(ROOT.parent/path.name/'.venv',path/'.venv')
         python=server/'.venv/bin/python'
-        run(server,python,'-I','-m','pip','install','--no-index','--no-deps','--no-build-isolation','--force-reinstall','.')
+        run(server,python,'-I','-m','pip','install','--no-index','--no-deps','--no-build-isolation','--ignore-installed','--prefix',str(server/'.venv'),'.')
         run(server,python,'-I','-m','pip','check')
         run(cli,cli/'.venv/bin/python','-I','-m','compileall','-q','tgai',*cli.glob('*.py'))
+        record(cli).write_text(json.dumps(identity(cli)))
         verify(cli)
         return slot.name
     except BaseException:
@@ -125,8 +156,7 @@ def command(args):
     if args==['rollback']:
         if not key and not previous:raise ValueError('Нет предыдущей установки')
         dest=active(previous)
-        if previous:verify(dest)
-        elif not (dest.parent/'telegram-mcp/.venv/bin/telegram-mcp').is_file():raise ValueError('Нет исходной установки')
+        verify(dest)
         print('Вернуться к',previous or 'исходной рабочей копии')
     else:
         version,sha=pair(cli)
@@ -140,6 +170,50 @@ def command(args):
         if '--check' in args:return
     if not sys.stdin.isatty() or input('Переключить пару? [да/N] ').strip().lower() not in ('да','y'):
         return print('Без изменений')
+    if args==['update'] and not key:
+        STORE.mkdir(parents=True,exist_ok=True,mode=0o700)
+        record(ROOT).write_text(json.dumps(identity(ROOT)))
+    verify(cli)
     target=previous if args==['rollback'] else stage(tag)
-    activate(target,key)
-    print('Пара переключена. Проверь tgai version и запусти tgai start.')
+    switch(target,key,previous)
+    print('Пара переключена. Проверь tgai version.')
+
+
+def start_checked():
+    sp.run([sys.executable,str(ROOT/'tgai'),'start'],check=True,timeout=20)
+    deadline=time.monotonic()+15
+    while time.monotonic()<deadline and lifecycle.running():
+        c=http.client.HTTPConnection('127.0.0.1',8765,timeout=1)
+        try:
+            c.request('POST','/mcp','{}',{'Content-Type':'application/json'})
+            if c.getresponse().status==401:
+                lifecycle.server_pane(active(slots()[0]).parent/'telegram-mcp/.venv/bin/telegram-mcp',LOCK)
+                return
+        except (OSError,http.client.HTTPException):pass
+        finally:c.close()
+        time.sleep(.3)
+    raise ValueError('MCP не прошёл проверку запуска')
+
+
+LOCK=Path.home()/'.config/tg-aitool/lock'
+
+
+def switch(target,key,previous):
+    verify(active(target))
+    was_running=lifecycle.running()
+    if was_running:
+        lifecycle.stop(active(key).parent/'telegram-mcp/.venv/bin/telegram-mcp',LOCK)
+    changed=False
+    try:
+        with LOCK.open('a') as guard:
+            fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            activate(target,key)
+            changed=True
+        if was_running:start_checked()
+    except (Exception,SystemExit,KeyboardInterrupt) as error:
+        if changed:
+            if was_running and lifecycle.running():
+                lifecycle.stop(active(target).parent/'telegram-mcp/.venv/bin/telegram-mcp',LOCK)
+            activate(key,previous)
+        if was_running and lifecycle.unlocked(LOCK):start_checked()
+        raise ValueError('Переключение не выполнено. Проверь tgai status.') from error

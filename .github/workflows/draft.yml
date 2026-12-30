@@ -22,5 +22,6 @@ jobs:
           result=$(gh run list --workflow check.yml --event push --branch main --commit "$GITHUB_SHA" --limit 1 --json conclusion --jq '.[0].conclusion')
           test "$result" = success
           tag=$(python -c 'from updater import pair, ROOT; print("v" + pair(ROOT)[0])')
-          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then exit 1; fi
+          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY/git/ref/tags/$tag")
+          test "$status" = 404
           gh release create "$tag" --draft --target "$GITHUB_SHA" --title "TG_AITool $tag" --notes-file CHANGELOG.md release.json

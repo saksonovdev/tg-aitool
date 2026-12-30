@@ -16,9 +16,9 @@ def lock():
 if cmd in ('version','update','rollback'):
     import updater
     try:
-        if cmd=='rollback' or (cmd=='update' and '--check' not in sys.argv):
-            if busy():sys.exit('Сначала tgai stop')
-            guard=lock()
+        if sys.argv[1:] in (['rollback'],['update']):
+            operation=(D/'update.lock').open('a')
+            fcntl.flock(operation,fcntl.LOCK_EX|fcntl.LOCK_NB)
         updater.command(sys.argv[1:])
     except (ValueError,OSError,sp.SubprocessError) as err:
         sys.exit(f'Ошибка: {err}')
