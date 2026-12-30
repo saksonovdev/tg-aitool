@@ -13,6 +13,21 @@ def lock():
     try:fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
     except BlockingIOError:sys.exit('Сессия занята')
     os.set_inheritable(f.fileno(),True);return f
+if cmd in ('version','update','rollback'):
+    import updater
+    try:
+        if sys.argv[1:] in (['rollback'],['update']):
+            operation=(D/'update.lock').open('a')
+            fcntl.flock(operation,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        updater.command(sys.argv[1:])
+    except (ValueError,OSError,sp.SubprocessError) as err:
+        sys.exit(f'Ошибка: {err}')
+    sys.exit()
+if (P/'updater.py').exists() and P.parent.parent != Path.home()/'.local/share/tgai':
+    import updater
+    selected=updater.active(updater.slots()[0])
+    if selected!=P:
+        os.execv(sys.executable,[sys.executable,str(selected/'tgai'),*sys.argv[1:]])
 if cmd=='status':
     print('tgai:', 'tmux активен' if busy() else 'остановлен', '| auth.json:',A.is_file(),'| aitool.session:',S.is_file())
 elif cmd=='stop':
@@ -58,6 +73,6 @@ elif cmd in ('start','_run','bridge'):
     os.chdir(D)
     if cmd=='bridge':os.execv(P/'.venv/bin/python',[str(P/'.venv/bin/python'),str(P/'bridge.py')])
     cfg=json.loads(A.read_text());env={k:v for k,v in os.environ.items() if not k.startswith(('TELEGRAM_','MCP_','PYTHON'))}
-    env.update(TELEGRAM_API_ID=str(cfg['api_id']),TELEGRAM_API_HASH=cfg['api_hash'],TELEGRAM_SESSION_NAME=str(S),TELEGRAM_MCP_HTTP_TOKEN=key,TELEGRAM_EXPOSED_TOOLS='read-only',TELEGRAM_ALLOWED_CHAT_IDS=','.join(map(str,ids)),MCP_HOST='127.0.0.1',MCP_PORT='8765')
+    env.update(TELEGRAM_API_ID=str(cfg['api_id']),TELEGRAM_API_HASH=cfg['api_hash'],TELEGRAM_SESSION_NAME=str(S),TELEGRAM_MCP_HTTP_TOKEN=key,TELEGRAM_EXPOSED_TOOLS='none+get_messages,list_chats,search_messages,list_messages,get_history,get_chat',TELEGRAM_ALLOWED_CHAT_IDS=','.join(map(str,ids)),MCP_HOST='127.0.0.1',MCP_PORT='8765')
     os.execve(U/'.venv/bin/telegram-mcp',['telegram-mcp','--transport','http'],env)
-else:print('tgai login | logout | auth [set] | sessions | me | chats | channels | groups | folders | permissions | config | start | status | attach | stop | mcptoken [renew] | bridge')
+else:print('tgai version | update [--check] | rollback | login | logout | auth [set] | sessions | me | chats | channels | groups | folders | permissions | config | start | status | attach | stop | mcptoken [renew] | bridge')

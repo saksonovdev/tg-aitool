@@ -1,0 +1,226 @@
+"""Manage private release slots without changing either working checkout."""
+import json
+import os
+import re
+import shutil
+import subprocess as sp
+import sys
+import tempfile
+import venv
+import time
+import fcntl
+import http.client
+import lifecycle
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+STORE = Path.home()/'.local/share/tgai'
+STATE = STORE/'slots.json'
+ORG = 'saksonovdev'
+
+
+def number(value):
+    if not isinstance(value,str) or not re.fullmatch(r'(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}',value):
+        raise ValueError('Ожидается X.Y.Z')
+    return tuple(map(int,value.split('.')))
+
+
+def newer(tag,current):
+    if not isinstance(tag,str) or not tag.startswith('v'):
+        raise ValueError('Неверный тег')
+    return number(tag[1:])>number(current)
+
+
+def validate(manifest,tag):
+    newer(tag,'0.0.0')
+    if not isinstance(manifest,dict) or type(manifest.get('schema')) is not int or manifest['schema']!=1:
+        raise ValueError('Неверная схема')
+    sha=manifest.get('telegram_mcp')
+    if not isinstance(sha,str) or not re.fullmatch('[a-f0-9]{40}',sha) or manifest.get('version')!=tag[1:]:
+        raise ValueError('Не совпадает версия или SHA сервера')
+    return sha
+
+
+def pair(path):
+    version=(path/'VERSION').read_text().strip()
+    return version,validate(json.loads((path/'release.json').read_text()),'v'+version)
+
+
+def run(cwd,*args):
+    return sp.run(args,cwd=cwd,check=True,timeout=300,text=True,stdout=sp.PIPE,
+                  env={**{k:v for k,v in os.environ.items() if not k.startswith(('PIP_','PYTHON','TELEGRAM_','VIRTUAL_ENV'))},'PIP_CONFIG_FILE':os.devnull,'GIT_TERMINAL_PROMPT':'0','PIP_DISABLE_PIP_VERSION_CHECK':'1'}).stdout.strip()
+
+
+def slots():
+    if not STATE.exists():return [None,None]
+    items=json.loads(STATE.read_text())
+    if not isinstance(items,list) or len(items)!=2 or not all(i is None or isinstance(i,str) and re.fullmatch(r'v[0-9.]+-[a-zA-Z0-9_]+',i) for i in items):
+        raise ValueError('Неверный файл slots.json')
+    return items
+
+
+def activate(current,previous):
+    STORE.mkdir(parents=True,exist_ok=True,mode=0o700)
+    with tempfile.NamedTemporaryFile('w',dir=STORE,delete=False) as out:
+        json.dump([current,previous],out)
+        out.flush();os.fsync(out.fileno())
+    os.replace(out.name,STATE)
+
+
+def active(key):
+    return STORE/key/'tg-aitool' if key else ROOT
+
+
+def latest():
+    data=json.loads(run(ROOT,'gh','api',f'repos/{ORG}/tg-aitool/releases?per_page=100'))
+    tags=[r['tag_name'] for r in data if not r['draft'] and not r['prerelease'] and re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+',r['tag_name'])]
+    return max(tags,key=lambda t:number(t[1:]),default=None)
+
+
+def checkout(slot,repo):
+    run(slot,'git','clone','-q','--single-branch','--branch','main',f'https://github.com/{ORG}/{repo}.git',repo)
+    return slot/repo
+
+
+def identity(cli):
+    version,sha=pair(cli)
+    server=cli.parent/'telegram-mcp'
+    if run(server,'git','rev-parse','HEAD')!=sha:
+        raise ValueError('Неверная ревизия сервера')
+    for path in (cli,server):
+        if run(path,'git','status','--porcelain','--untracked-files=no'):
+            raise ValueError('Локальные изменения в паре')
+    return [version,run(cli,'git','rev-parse','HEAD'),sha]
+
+
+def record(cli):
+    return STORE/('source.json' if cli==ROOT else cli.parent.name+'.json')
+
+
+def verify(cli):
+    if identity(cli)!=json.loads(record(cli).read_text()):
+        raise ValueError('Ревизия CLI или сервера изменилась')
+    server=cli.parent/'telegram-mcp'
+    if not os.access(server/'.venv/bin/telegram-mcp',os.X_OK):
+        raise ValueError('Отсутствует исполняемый файл MCP')
+    run(server,server/'.venv/bin/python','-I','-c','from telegram_mcp.rich_format import render_rich; import telethon,mcp')
+    run(cli,cli/'.venv/bin/python','-I','-c','import textual,telethon')
+
+
+def prepare_env(source,dest):
+    venv.EnvBuilder(system_site_packages=True,with_pip=False).create(dest)
+    site=Path('lib')/f'python{sys.version_info.major}.{sys.version_info.minor}'/'site-packages'
+    if not (source/site).is_dir():raise ValueError('Нужна миграция Python')
+    for entry in (source/site).iterdir():
+        if entry.name in ('__pycache__','main.py','sanitize.py','telegram_mcp') or entry.name.startswith('telegram_mcp-') or entry.suffix=='.pth':continue
+        target=dest/site/entry.name
+        if entry.is_dir():shutil.copytree(entry,target,symlinks=False)
+        elif entry.is_file():shutil.copyfile(entry,target)
+    if Path(run(dest,dest/'bin/python','-I','-c','import sys;print(sys.prefix)')).resolve()!=dest.resolve():
+        raise ValueError('Не удалось изолировать окружение')
+
+
+def stage(tag):
+    STORE.mkdir(parents=True,exist_ok=True,mode=0o700)
+    slot=Path(tempfile.mkdtemp(prefix=tag+'-',dir=STORE))
+    try:
+        cli=checkout(slot,'tg-aitool')
+        ref='refs/tags/'+tag
+        run(cli,'git','merge-base','--is-ancestor',ref,'origin/main')
+        run(cli,'git','checkout','-q','--detach',ref)
+        version,sha=pair(cli)
+        if tag!='v'+version:raise ValueError('Тег не соответствует VERSION')
+        server=checkout(slot,'telegram-mcp')
+        run(server,'git','merge-base','--is-ancestor',sha,'origin/main')
+        run(server,'git','checkout','-q','--detach',sha)
+        for path,filename in [(cli,'requirements-ui.txt'),(server,'pyproject.toml'),(server,'uv.lock')]:
+            if (path/filename).read_bytes()!=(ROOT.parent/path.name/filename).read_bytes():
+                raise ValueError('Зависимости изменились. Нужна ручная миграция.')
+        for path in (cli,server):
+            prepare_env(ROOT.parent/path.name/'.venv',path/'.venv')
+        python=server/'.venv/bin/python'
+        run(server,python,'-I','-m','pip','install','--no-index','--no-deps','--no-build-isolation','--ignore-installed','--prefix',str(server/'.venv'),'.')
+        run(server,python,'-I','-m','pip','check')
+        run(cli,cli/'.venv/bin/python','-I','-m','compileall','-q','tgai',*cli.glob('*.py'))
+        record(cli).write_text(json.dumps(identity(cli)))
+        verify(cli)
+        return slot.name
+    except BaseException:
+        shutil.rmtree(slot,ignore_errors=True)
+        raise
+
+
+def command(args):
+    key,previous=slots()
+    cli=active(key)
+    if args==['rollback']:
+        if not key and not previous:raise ValueError('Нет предыдущей установки')
+        dest=active(previous)
+        verify(dest)
+        print('Вернуться к',previous or 'исходной рабочей копии')
+    else:
+        version,sha=pair(cli)
+        print('TG_AITool',version if key else 'dev (цель '+version+')','· MCP pin',sha[:12])
+        if args==['version']:return
+        if args not in (['update'],['update','--check']):raise ValueError('tgai update [--check]')
+        tag=latest()
+        if not tag:return print('Стабильных релизов пока нет.')
+        if not newer(tag,version if key else '0.0.0'):return print('Обновлений нет.')
+        print('Доступно:',tag)
+        if '--check' in args:return
+    if not sys.stdin.isatty() or input('Переключить пару? [да/N] ').strip().lower() not in ('да','y'):
+        return print('Без изменений')
+    if args==['update'] and not key:
+        STORE.mkdir(parents=True,exist_ok=True,mode=0o700)
+        record(ROOT).write_text(json.dumps(identity(ROOT)))
+    verify(cli)
+    target=previous if args==['rollback'] else stage(tag)
+    switch(target,key,previous)
+    print('Пара переключена. Проверь tgai version.')
+
+
+def start_checked():
+    sp.run([sys.executable,str(ROOT/'tgai'),'start'],check=True,timeout=20)
+    deadline=time.monotonic()+15
+    while time.monotonic()<deadline and lifecycle.running():
+        c=http.client.HTTPConnection('127.0.0.1',8765,timeout=1)
+        try:
+            c.request('POST','/mcp','{}',{'Content-Type':'application/json'})
+            if c.getresponse().status==401:
+                lifecycle.server_pane(active(slots()[0]).parent/'telegram-mcp/.venv/bin/telegram-mcp',LOCK)
+                return
+        except (OSError,http.client.HTTPException):pass
+        finally:c.close()
+        time.sleep(.3)
+    raise ValueError('MCP не прошёл проверку запуска')
+
+
+LOCK=Path.home()/'.config/tg-aitool/lock'
+
+
+def switch(target,key,previous):
+    verify(active(target))
+    was_running=lifecycle.running()
+    if was_running:
+        lifecycle.stop(active(key).parent/'telegram-mcp/.venv/bin/telegram-mcp',LOCK)
+    changed=False
+    try:
+        with LOCK.open('a') as guard:
+            fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            activate(target,key)
+            changed=True
+        if was_running:start_checked()
+    except (Exception,SystemExit,KeyboardInterrupt) as error:
+        try:
+            if changed and was_running and lifecycle.running():
+                lifecycle.stop(active(target).parent/'telegram-mcp/.venv/bin/telegram-mcp',LOCK)
+        except (SystemExit, Exception, KeyboardInterrupt) as failure:
+            raise ValueError('Не удалось подтвердить остановку нового MCP. Проверь tmux вручную; повторный запуск заблокирован.') from failure
+        finally:
+            # Restore the selector even if the new process cannot be stopped.
+            # Never launch a second server while the first might own the session.
+            if changed:
+                activate(key,previous)
+        if was_running and not lifecycle.running() and lifecycle.unlocked(LOCK):
+            start_checked()
+        raise ValueError('Переключение не выполнено. Проверь tgai status.') from error

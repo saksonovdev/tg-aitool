@@ -1,0 +1,27 @@
+name: Draft paired release
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  draft:
+    if: github.ref == 'refs/heads/main' && github.repository == 'saksonovdev/tg-aitool'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Draft only after successful main CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          result=$(gh run list --workflow check.yml --event push --branch main --commit "$GITHUB_SHA" --limit 1 --json conclusion --jq '.[0].conclusion')
+          test "$result" = success
+          tag=$(python -c 'from updater import pair, ROOT; print("v" + pair(ROOT)[0])')
+          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY/git/ref/tags/$tag")
+          test "$status" = 404
+          gh release create "$tag" --draft --target "$GITHUB_SHA" --title "TG_AITool $tag" --notes-file CHANGELOG.md release.json
