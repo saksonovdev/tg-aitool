@@ -16,7 +16,7 @@ class SlotTests(TestCase):
             u.command(['update','--check'])
         self.assertFalse(self.store.exists())
 
-    def test_failure_and_rollback(self):
+    def test_failure_and_update(self):
         self.enterContext(mock.patch.object(u.sys.stdin,'isatty',return_value=True))
         self.enterContext(mock.patch('builtins.input',return_value='да'))
         self.enterContext(mock.patch.object(u,'latest',return_value='v0.2.0'))
@@ -30,19 +30,18 @@ class SlotTests(TestCase):
         with mock.patch.object(u,'stage',return_value='v0.2.0-test'):
             u.command(['update'])
         self.assertEqual(u.slots(),['v0.2.0-test',None])
-        with mock.patch.object(u,'run',side_effect=AssertionError), mock.patch.object(Path,'is_file',return_value=True):
-            u.command(['rollback'])
-        self.assertEqual(u.slots(),[None,'v0.2.0-test'])
+        with self.assertRaises(ValueError):u.command(['rollback'])
+        self.assertEqual(u.slots(),['v0.2.0-test',None])
 
     def test_invalid_paths(self):
         self.store.mkdir();u.STATE.write_text(json.dumps(['../../bad',None]))
         with self.assertRaises(ValueError):u.slots()
 
-    def test_refuse_changed_cli_before_rollback(self):
+    def test_refuse_changed_cli_on_verify(self):
         u.activate('v0.2.0-test',None)
         (self.store/'source.json').write_text(json.dumps(['0.1.0','old','server']))
         with mock.patch.object(u,'identity',return_value=['0.1.0','new','server']):
-            with self.assertRaises(ValueError):u.command(['rollback'])
+            with self.assertRaises(ValueError):u.verify(u.ROOT)
         self.assertEqual(u.slots(),['v0.2.0-test',None])
 
     def test_build_environment(self):

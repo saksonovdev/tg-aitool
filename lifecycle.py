@@ -36,10 +36,10 @@ def server_pane(server, lock):
         raise SystemExit('Не удалось получить список панелей tmux.')
     panes = [line.split('\t') for line in query.stdout.splitlines() if line.startswith('tgai\t')]
     if len(panes) != 1:
-        raise SystemExit('Неоднозначная сессия tgai. Проверь панели: tgai attach')
+        raise SystemExit('Неоднозначная сессия tgai. Проверь панели: tmux list-panes -a')
     _, pane, pid, dead, mode = panes[0]
     if dead != '0' or mode != '0' or not pid.isdigit():
-        raise SystemExit('Панель неактивна или в режиме копирования. Проверь tgai attach.')
+        raise SystemExit('Панель неактивна или в режиме копирования. Проверь tmux list-panes -a.')
     proc = Path('/proc') / pid
     argv = (proc/'cmdline').read_bytes().rstrip(b'\0').split(b'\0')
     stat = (proc/'stat').read_text().rsplit(') ',1)[1].split()

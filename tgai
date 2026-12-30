@@ -13,6 +13,12 @@ def lock():
     try:fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
     except BlockingIOError:sys.exit('Сессия занята')
     os.set_inheritable(f.fileno(),True);return f
+if cmd in ('help','-h','--help'):
+    print('tgai\n  Аккаунт   login · logout · auth [set] · me · sessions\n  Диалоги   chats · channels · groups · folders\n  Доступ    permissions · config · mcptoken [renew]\n  Сервис    start · status · stop\n  Система   version [--verbose] · update [--check] · doctor')
+    sys.exit()
+if cmd in ('attach','rollback','bridge'):
+    print('Команда удалена. См. tgai help',file=sys.stderr)
+    sys.exit(2)
 if cmd=='doctor' or sys.argv[1:]==['version','--verbose']:
     import diagnostics, updater
     try:
@@ -23,10 +29,10 @@ if cmd=='doctor' or sys.argv[1:]==['version','--verbose']:
     except (ValueError,OSError) as exc:
         sys.exit('Ошибка диагностики: '+type(exc).__name__)
     sys.exit()
-if cmd in ('version','update','rollback'):
+if cmd in ('version','update'):
     import updater
     try:
-        if sys.argv[1:] in (['rollback'],['update']):
+        if sys.argv[1:]==['update']:
             operation=(D/'update.lock').open('a')
             fcntl.flock(operation,fcntl.LOCK_EX|fcntl.LOCK_NB)
         updater.command(sys.argv[1:])
@@ -43,7 +49,6 @@ if cmd=='status':
 elif cmd=='stop':
     from lifecycle import stop
     stop(U/'.venv/bin/telegram-mcp',D/'lock')
-elif cmd=='attach':os.execlp('tmux','tmux','attach','-t','=tgai')
 elif cmd=='config':
     if not C.exists(): C.write_text('{"allowed_chat_ids": []}\n')
     print(C); print('allowed_chat_ids: числовые ID чатов. Пустой список запрещает запуск MCP.')
@@ -67,11 +72,10 @@ elif cmd in ('login','logout','auth','sessions'):
     if busy():sys.exit('Сначала tgai stop')
     guard=lock();python=str(P/'.venv/bin/python')
     os.execv(python,[python,str(P/'login.py'),*sys.argv[1:]])
-elif cmd in ('start','_run','bridge'):
+elif cmd in ('start','_run'):
     if not (A.is_file() and S.is_file()):sys.exit('Сначала tgai login')
-    if cmd!='bridge':
-        ids=json.loads(C.read_text()).get('allowed_chat_ids') if C.exists() else []
-        if not isinstance(ids,list) or not ids or not all(type(i)==int and i not in (0,777000) for i in ids):sys.exit('Запуск запрещён: добавь числовые ID в tgai config')
+    ids=json.loads(C.read_text()).get('allowed_chat_ids') if C.exists() else []
+    if not isinstance(ids,list) or not ids or not all(type(i)==int and i not in (0,777000) for i in ids):sys.exit('Запуск запрещён: добавь числовые ID в tgai config')
     if cmd=='start':
         if busy():sys.exit('Уже запущен')
         from lifecycle import unlocked
@@ -79,14 +83,13 @@ elif cmd in ('start','_run','bridge'):
         sp.run(['tmux','new-session','-d','-s','tgai',shlex.join([sys.executable,str(P/'tgai'),'_run'])],check=True)
         time.sleep(2)
         if not busy():sys.exit('Не удалось запустить MCP')
-        print('Проверь tgai attach · http://127.0.0.1:8765/mcp');sys.exit()
+        print('Проверь tgai doctor · http://127.0.0.1:8765/mcp');sys.exit()
     guard=lock()
     if not T.exists():T.write_text(secrets.token_urlsafe(32))
     key=T.read_text().strip()
     if len(key)<32:sys.exit('Недопустимый токен')
     os.chdir(D)
-    if cmd=='bridge':os.execv(P/'.venv/bin/python',[str(P/'.venv/bin/python'),str(P/'bridge.py')])
     cfg=json.loads(A.read_text());env={k:v for k,v in os.environ.items() if not k.startswith(('TELEGRAM_','MCP_','PYTHON'))}
     env.update(TELEGRAM_API_ID=str(cfg['api_id']),TELEGRAM_API_HASH=cfg['api_hash'],TELEGRAM_SESSION_NAME=str(S),TELEGRAM_MCP_HTTP_TOKEN=key,TELEGRAM_EXPOSED_TOOLS='none+get_messages,list_chats,search_messages,list_messages,get_history,get_chat',TELEGRAM_ALLOWED_CHAT_IDS=','.join(map(str,ids)),MCP_HOST='127.0.0.1',MCP_PORT='8765')
     os.execve(U/'.venv/bin/telegram-mcp',['telegram-mcp','--transport','http'],env)
-else:print('tgai doctor | version [--verbose] | update [--check] | rollback | login | logout | auth [set] | sessions | me | chats | channels | groups | folders | permissions | config | start | status | attach | stop | mcptoken [renew] | bridge')
+else:sys.exit('Неизвестная команда. См. tgai help')
