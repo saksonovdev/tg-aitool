@@ -155,3 +155,17 @@ class EntryPointTests(unittest.TestCase):
             file.touch(mode=0o600)
             for bad in (Path(tmp),file):
                 with self.assertRaises(ValueError):bootstrap.executable(bad)
+
+class InterpreterTests(unittest.TestCase):
+    def test_interpreter_must_be_local(self):
+        import sys
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp); folder=root/'.venv/bin';folder.mkdir(parents=True)
+            entry=folder/'telegram-mcp'; py=folder/'python'
+            entry.write_text('#!/gone/.venv/bin/python\n');entry.chmod(0o700)
+            py.symlink_to(sys.executable)
+            with self.assertRaises(ValueError):bootstrap.check_entry(root)
+            entry.write_text(f'#!{py}\n')
+            bootstrap.check_entry(root)
+            py.unlink()
+            with self.assertRaises(ValueError):bootstrap.check_entry(root)

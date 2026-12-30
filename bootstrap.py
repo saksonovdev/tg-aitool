@@ -64,9 +64,20 @@ def executable(path):
         raise ValueError(f'Нет исполняемого файла {path}')
 
 
+def check_entry(path):
+    entry=path/'.venv/bin/telegram-mcp'
+    executable(entry)
+    py=entry.parent/'python'
+    if not py.is_file() or not os.access(py, os.X_OK):
+        raise ValueError('Интерпретатор MCP недоступен')
+    with entry.open('rb') as f:
+        if f.readline(512).rstrip(b'\n') != b'#!'+os.fsencode(py):
+            raise ValueError('Неверный путь Python в точке входа MCP. Проверь .venv и длину пути.')
+
+
 def check(path, server):
     py=path/'.venv/bin/python'
-    executable(path/'.venv/bin/telegram-mcp')
+    check_entry(path)
     run(py,'-I','-m','pip','check')
     run(py,'-I','-c',r"""
 from pathlib import Path
