@@ -11,7 +11,7 @@ Install both repos side by side (e.g. in `~/devel/projects/gh/saksonovdev/`) as 
 - `tgai start` — upstream read-only HTTP MCP at http://127.0.0.1:8765/mcp. Restrictions are application-level, not Telegram account scopes.
 - `tgai mcptoken` (alias: `tgai token`) — display the confidential Authorization header in your terminal.
 - `tgai status`, `tgai attach`, `tgai stop` — manage the MCP tmux session. Status does not check Telegram connectivity.
-- `tgai bridge` — foreground MCP at http://127.0.0.1:38761/mcp. Uses the numeric R/W lists. Type `stop` to exit. Do not run concurrently with `tgai start`.
+- `tgai bridge` — temporary legacy foreground MCP at http://127.0.0.1:38761/mcp. Uses the numeric R/W lists. Type `stop` to exit. Do not run concurrently with `tgai start`.
 
 ## Выбор чатов в Termux
 
@@ -45,3 +45,20 @@ Install both repos side by side (e.g. in `~/devel/projects/gh/saksonovdev/`) as 
 В меню пустые имена заменяются на @username или ID. У удалённых аккаунтов ID выводится первым. См. [критерии проверки](docs/iterations/0003-cli-tui-stability/README.md).
 
 [План выпусков](ROADMAP.md) · [Изменения](CHANGELOG.md)
+
+## Обновление пары в Termux
+
+Нужны `gh`, Git и две первоначальные установки рядом со своими `.venv`. `VERSION` — целевой номер, не свидетельство выхода релиза. Команда из исходной копии остаётся точкой входа. Установка доверяет стабильным тегам владельца `saksonovdev` в GitHub; отдельной криптографической подписи нет.
+
+```sh
+tgai version
+tgai update --check    # без остановки, только стабильные релизы
+# Если есть обновление:
+tgai stop && tgai update && tgai start
+# Вернуть предыдущую пару без сети:
+tgai stop && tgai rollback && tgai start
+```
+
+При ошибке после stop запусти `tgai start` вручную. CLI и MCP всегда переключаются вместе. Проверяй вывод `tgai version`: `dev` означает исходные рабочие копии, MCP pin — целевую ревизию, не проверку процесса. Для первого отката сохраняй обе исходные копии неизменными. Рабочие репозитории и `~/.config/tg-aitool/` не перезаписываются. Слоты под `~/.local/share/tgai/` занимают место; автоматического удаления нет. При изменении зависимостей автоматическая установка откажется продолжать. Для исходного проекта нельзя использовать `pip install telegram-mcp` из PyPI.
+
+Порядок выпуска: синхронизировать VERSION, release.json, SHA в check.yml и CHANGELOG; проверить CI и чистую установку. Workflow Draft paired release запускается вручную из main. Перед публикацией черновика проверить целевой commit и тег; не переиспользовать теги. Публикация вручную, не при merge.

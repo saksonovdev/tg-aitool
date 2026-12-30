@@ -16,9 +16,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: saksonovdev/telegram-mcp
-          ref: 6088429d3df4522e16b8481fb4c550c7390ce38b
+          ref: 9eab66007d5e3da70c740303c4d3af038eeae3db
           path: vendor
           persist-credentials: false
       - run: command -v tmux || (sudo apt-get update && sudo apt-get install -y tmux)
       - run: python -m pip install telethon==1.46.0 -r requirements-ui.txt
       - run: PYTHONPATH="$PWD/vendor" bash check.sh
+      - name: Validate release pair
+        run: |
+          python - <<'PY'
+          from updater import pair, ROOT, run
+          version, sha = pair(ROOT)
+          if run(ROOT/'vendor','git','rev-parse','HEAD') != sha:
+              raise SystemExit('CI checkout must match release.json')
+          PY

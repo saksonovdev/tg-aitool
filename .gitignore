@@ -5,3 +5,4 @@ __pycache__/
 .env*
 token
 *.log
+!release.json
