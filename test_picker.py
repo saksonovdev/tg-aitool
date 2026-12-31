@@ -8,13 +8,23 @@ async def test_picker():
         await pilot.click('#chats',offset=(2,2)); await pilot.pause(); assert app.chosen=={2}
         await pilot.press('/','a');await pilot.pause();assert app.visible_ids==[1] and app.chosen=={2}
         await pilot.click('#ok'); await pilot.pause(); assert app.review and len(app.visible_ids)==2
-        await pilot.press('escape');assert not app.review
+        await pilot.press('escape')
+        assert not app.review and app.chosen=={2}
         await pilot.press('enter','enter')
     assert app.return_value==({2},set())
     cancel=Picker({1:'A'},set())
     async with cancel.run_test(size=(32,18)) as pilot:
         await pilot.press('space','escape')
     assert cancel.return_value is None
+
+    back=Picker({1:'A'},set())
+    async with back.run_test(size=(32,18)) as pilot:
+        await pilot.press('r','w','enter')
+        assert back.review
+        await pilot.press('escape')
+        assert not back.review and back.chosen=={1} and back.writes=={1}
+        await pilot.press('escape')
+    assert back.return_value is None
 
     tabs=Picker({1:'Канал · A',2:'Группа · B',3:'Личный · C',4:'Бот · D',5:'Избранное · E'},set())
     async with tabs.run_test(size=(48,29)) as pilot:
