@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: saksonovdev/telegram-mcp
-          ref: 9eab66007d5e3da70c740303c4d3af038eeae3db
+          ref: 204a481d5d64226687929708cb8a98c5c04f03b9
           path: vendor
           persist-credentials: false
       - run: command -v tmux || (sudo apt-get update && sudo apt-get install -y tmux)
