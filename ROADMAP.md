@@ -5,7 +5,7 @@
 | Версия | Критерий готовности |
 |---|---|
 | [0.1.0](https://github.com/saksonovdev/tg-aitool/releases/tag/v0.1.0) | Опубликована пара для чтения. [Проверка профиля MCP](https://github.com/saksonovdev/telegram-mcp/issues/4) и [приёмка CLI](docs/iterations/0006-acceptance/README.md) учитываются отдельно. |
-| [0.1.1](https://github.com/saksonovdev/tg-aitool/milestone/6) | Проверить запуск стабильной пары без рабочей копии, миграцию и автоматическое восстановление. |
+| [0.1.1](https://github.com/saksonovdev/tg-aitool/releases/tag/v0.1.1) | Опубликована пара с отдельным загрузчиком и исправлением больших страниц. [Проверка стабильной пары, миграции и восстановления](https://github.com/saksonovdev/tg-aitool/milestone/6) учитывается отдельно. |
 | 0.2.0 | [Чтение одного сообщения по ссылке](https://github.com/saksonovdev/telegram-mcp/issues/3) с проверкой R и темы. После серверной реализации проверить новый профиль в RikkaHub. |
 | 0.3.0 | Отзыв доступа без перезапуска, диагностика и восстановление процесса |
 | 0.4.0 | W независимо от R, неизменное предложение и однократное подтверждение владельцем |
