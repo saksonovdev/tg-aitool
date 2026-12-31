@@ -24,12 +24,13 @@ def selected(store):
         if key is not None and not (isinstance(key, str) and re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+-[a-zA-Z0-9_]+', key)):
             raise ValueError('неверное имя слота')
     if slots[0] is None:
-        if SOURCE is not None and slots[1] is None:
-            return Path(SOURCE) / 'tgai'
         raise ValueError('нет активного слота')
     entry = store / slots[0] / 'tg-aitool' / 'tgai'
     if entry.resolve() != entry or not entry.is_file():
         raise ValueError('недоступный слот или ссылка')
+    for folder in (entry.parent,entry.parent.parent/'telegram-mcp'):
+        if folder.resolve()!=folder or (folder/'.venv').is_symlink():
+            raise ValueError('ссылка вместо компонента')
     return entry
 
 

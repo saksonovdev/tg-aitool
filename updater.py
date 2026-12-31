@@ -94,10 +94,14 @@ def identity(cli):
 
 
 def record(cli):
-    return STORE/('source.json' if cli==ROOT else cli.parent.name+'.json')
+    return STORE/(cli.parent.name+'.json' if cli.parent.parent==STORE else 'source.json')
 
 
 def verify(cli):
+    if cli.parent.parent == STORE:
+        for folder in (cli,cli.parent/'telegram-mcp'):
+            if folder.resolve()!=folder or (folder/'.venv').is_symlink():
+                raise ValueError('Ссылка вместо компонента стабильной пары')
     if identity(cli)!=json.loads(record(cli).read_text()):
         raise ValueError('Ревизия CLI или сервера изменилась')
     server=cli.parent/'telegram-mcp'
@@ -217,7 +221,10 @@ def switch(target,key,previous):
             # Restore the selector even if the new process cannot be stopped.
             # Never launch a second server while the first might own the session.
             if changed:
-                activate(key,previous)
+                if key is None and previous is None:
+                    STATE.unlink(missing_ok=True)  # restore the uninstalled state, not [null,null]
+                else:
+                    activate(key,previous)
         if was_running and not lifecycle.running() and lifecycle.unlocked(LOCK):
             start_checked()
         raise ValueError('Переключение не выполнено. Проверь tgai status.') from error
