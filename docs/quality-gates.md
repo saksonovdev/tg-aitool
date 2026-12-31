@@ -4,21 +4,43 @@
 
 ## До публикации
 
-В окружении с Python, Telethon, Textual и доступным модулем `telegram_mcp.folder_allowlist` выполни из корня `bash check.sh` и `git diff --check`. Точные версии и подготовка среды приведены в [workflow](../.github/workflows/check.yml). Загрузка зависимостей требует сети; тестам не нужен аккаунт Telegram.
+Используй Linux с Python 3.14 и tmux, как в [CI](../.github/workflows/check.yml). Для проверки остановки нужен `/proc`. Временные окружения создай вне репозитория. Пример для Bash, из корня CLI:
+
+```sh
+(
+  set -e
+  work=$(mktemp -d)
+  printf 'Каталог проверки: %s\n' "$work"
+  python3.14 -m venv "$work/venv"
+  export PATH="$work/venv/bin:$PATH"
+  python -m pip install telethon==1.46.0 -r requirements-ui.txt
+  pin=$(python -c 'from updater import ROOT, pair; print(pair(ROOT)[1])')
+  git clone --branch main --single-branch https://github.com/saksonovdev/telegram-mcp.git "$work/server"
+  git -C "$work/server" merge-base --is-ancestor "$pin" origin/main
+  git -C "$work/server" checkout --detach "$pin"
+  command -v tmux
+  bash -n install.sh
+  PYTHONPATH="$work/server" bash check.sh
+  git diff --check
+)
+```
+
+Для получения зависимостей и исходников нужна сеть. Сами проверки используют фикстуры, временный HOME и loopback. Убедись, что тесты tmux не пропущены.
 
 | Что доказывает пример | Где проверить |
 |---|---|
-| Формат, длина, неизвестные блоки | [Нормализация](../test_content.py) |
-| Отказ до запроса, фильтрация ответа FakeTelegram, детали | [Чтение](../test_read.py) |
+| Отказ запуска удалённых команд и выбор установленной версии | [CLI](../test_cli_trim.py), [загрузчик](../test_launcher.py), [селектор](../test_selector.py) |
+| Подготовка пары, переключение и восстановление | [Установщик](../test_bootstrap.py), [обновление](../test_update.py), [слоты](../test_slots.py) |
+| Остановка и диагностика процесса | [tmux](../test_stop.py), [doctor](../test_diagnostics.py) |
 | Изменения разрешений, навигация и отмена | [TUI](../test_picker.py) |
-| HTTP-авторизация на loopback, отказ при отзыве W | [Bridge](../test_bridge_local.py) |
+| Архивные сценарии Bridge, отдельно от действующего сервера | [Формат](../test_content.py), [FakeTelegram](../test_read.py), [loopback](../test_bridge_local.py) |
 | Локальные ключи и действия с тестовой сессией | [Аккаунт](../test_account.py) |
 
 ## После публикации
 
 Проверь удалённый SHA, CI и независимое ревью этого SHA. Не публикуй токены и содержимое личных чатов в отчёте. Только после согласования слей PR. Зелёный CI на Ubuntu не подтверждает поведение Termux или живого Telegram.
 
-Автоматического развёртывания этим workflow нет. После согласования обнови чистую рабочую копию через fast-forward. Перезапуск Bridge — отдельное действие: проверь отсутствие ожидающих подтверждений, согласуй остановку, затем проверь чтение разрешённого тестового сообщения. Реальная отправка для этого не нужна. Если проверка не прошла, останови поставку и подготовь revert PR; не откатывай данные авторизации вместе с кодом.
+Автоматического развёртывания этим workflow нет. [Приёмка на устройстве](iterations/0006-acceptance/README.md) и [выпуск пары](iterations/0004-release/README.md) — отдельные этапы. Для изменения работающего MCP согласуй остановку. При ошибке останови поставку и подготовь revert PR. Данные авторизации сохраняй отдельно от кода.
 
 ## Диагностика запуска
 

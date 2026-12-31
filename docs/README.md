@@ -1,12 +1,15 @@
-# tg-aitool: руководство разработчика
+# tg-aitool: справка и разработка
 
-[TG_AITool: где реализуется MCP-сервер (ADR-0001)](decisions/0001-mcp-server.md)
+| Задача | С чего начать |
+|---|---|
+| Подключить Telegram | [Установка и RikkaHub](../README.md#подключение-rikkahub) · [Диагностика](../README.md#диагностика) |
+| Проверить версию и права | [Изменения](../CHANGELOG.md) · [Шесть инструментов чтения](contracts.md) |
+| Разобраться в архитектуре | [Сервер и CLI](decisions/0001-mcp-server.md) · [Выбор установленной версии](decisions/0002-stable-runtime.md) |
+| Воспроизвести проблему | [Меню и остановка](iterations/0003-cli-tui-stability/README.md) · [Проверки на устройстве](iterations/0006-acceptance/README.md) |
+| Подготовить выпуск | [Установка](iterations/0005-bootstrap/README.md) · [Совместимость пары](iterations/0004-release/README.md) · [План](../ROADMAP.md) |
 
-1. [Правила итерации и шаблон PR](development.md) — что определить до кода.
-2. [Контракты и границы доступа](contracts.md) — что нельзя нарушать.
-3. [Проверки, Git и поставка](quality-gates.md) — как подтвердить результат и откатить изменение.
+## Куда направить задачу
 
-Команды для пользователя описаны в [README](../README.md). Короткая инструкция для агента — [AGENTS.md](../AGENTS.md). Внешний сервер `telegram-mcp` и локальный Bridge имеют разные контракты. Всегда указывай, к какому из двух режимов относится задача.
+Установка, вход, выбор чатов, запуск и обновления относятся к [tg-aitool](https://github.com/saksonovdev/tg-aitool/issues). Формат ответа, права на сервере и новые инструменты — к [telegram-mcp](https://github.com/saksonovdev/telegram-mcp/issues). Для ошибки на стыке опиши один случай и свяжи задачи ссылкой. Используй вымышленные сообщения.
 
-- [Нативная установка](iterations/0005-bootstrap/README.md)
-- [Приёмка релиза](iterations/0006-acceptance/README.md)
+Перед изменениями: [AGENTS.md](../AGENTS.md) → [порядок работы и шаблон PR](development.md) → [проверки](quality-gates.md).
