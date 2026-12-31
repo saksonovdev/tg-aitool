@@ -177,7 +177,7 @@ def command(args):
 
 
 def start_checked():
-    sp.run([sys.executable,str(ROOT/'tgai'),'start'],check=True,timeout=20)
+    sp.run([sys.executable,str(active(slots()[0])/'tgai'),'start'],check=True,timeout=20)
     deadline=time.monotonic()+15
     while time.monotonic()<deadline and lifecycle.running():
         c=http.client.HTTPConnection('127.0.0.1',8765,timeout=1)

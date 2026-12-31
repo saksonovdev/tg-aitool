@@ -13,10 +13,11 @@ from urllib.request import urlopen
 import venv
 
 from updater import pair
+from install_launcher import owned, publish
 
 
 def preflight(cli, server, launcher, sha):
-    if os.path.lexists(launcher) and not (launcher.is_symlink() and launcher.resolve()==(cli/'tgai').resolve()):
+    if os.path.lexists(launcher) and not owned(cli,launcher):
         raise ValueError(f'Чужая команда: {launcher}. Установка отменена.')
     if server.is_symlink():
         raise ValueError('Ссылка вместо каталога MCP')
@@ -105,6 +106,13 @@ import telethon,mcp,PIL,pydantic_core
 def install(cli, launcher):
     server=cli.parent/'telegram-mcp'
     executable(cli/"tgai")
+    import updater
+    key=updater.slots()[0]
+    if key:
+        from launcher import selected
+        slot=selected(updater.STORE).parent
+        if not (slot/'launcher.py').is_file():raise ValueError('Сначала обнови старый релиз')
+        updater.verify(slot)
     _,sha=pair(cli)
     preflight(cli,server,launcher,sha)
     if not server.exists():
@@ -139,7 +147,7 @@ def install(cli, launcher):
     if not os.access(server/'.venv/bin/telegram-mcp',os.X_OK):raise ValueError('Нет точки входа MCP')
     with tempfile.TemporaryDirectory() as home:
         sp.run([cli/'tgai','version'],env=dict(os.environ,HOME=home),check=True)
-    if not launcher.is_symlink():launcher.symlink_to(cli/'tgai')
+    publish(cli,launcher)
     print('Готово: tgai version → tgai login → tgai permissions → tgai start')
 
 
