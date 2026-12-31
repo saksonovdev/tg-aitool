@@ -15,6 +15,7 @@ async def test_picker():
     cancel=Picker({1:'A'},set())
     async with cancel.run_test(size=(32,18)) as pilot:
         await pilot.press('space','escape')
+        assert not cancel.is_running
     assert cancel.return_value is None
 
     back=Picker({1:'A'},set())
@@ -22,8 +23,10 @@ async def test_picker():
         await pilot.press('r','w','enter')
         assert back.review
         await pilot.press('escape')
-        assert not back.review and back.chosen=={1} and back.writes=={1}
+        assert back.is_running and not back.review
+        assert back.chosen=={1} and back.writes=={1}
         await pilot.press('escape')
+        assert not back.is_running
     assert back.return_value is None
 
     tabs=Picker({1:'Канал · A',2:'Группа · B',3:'Личный · C',4:'Бот · D',5:'Избранное · E'},set())
