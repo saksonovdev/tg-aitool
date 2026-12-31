@@ -12,7 +12,7 @@ body:
     id: versions
     attributes:
       label: Версии CLI и MCP
-      description: Укажи только версию или SHA CLI и ревизию MCP из tgai version. Если установка не завершилась, укажи тег или ветку.
+      description: Укажи версию CLI и целевую ревизию MCP из `tgai version`. Для dev выпиши только две Git-ревизии из `tgai version --verbose` без путей и полного вывода. Если установка не завершилась, укажи тег или ветку.
     validations:
       required: true
   - type: input

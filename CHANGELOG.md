@@ -2,7 +2,7 @@
 
 ## После v0.1.0 · в разработке
 
-- [`version`](https://github.com/saksonovdev/tg-aitool/pull/11) показывает версии CLI и сервера отдельными строками.
+- В выводе [`tgai version`](https://github.com/saksonovdev/tg-aitool/pull/11) изменены подписи: `tgai-tool` для CLI и `telegram-mcp git-…` для ревизии сервера.
 - [Из CLI убраны](https://github.com/saksonovdev/tg-aitool/pull/12) `attach`, `bridge` и ручной `rollback`. Автоматическое восстановление при ошибках обновления сохраняется.
 - [Отдельный загрузчик](https://github.com/saksonovdev/tg-aitool/pull/13) выбирает установленную пару перед импортом CLI. Условия миграции — в [ADR-0002](docs/decisions/0002-stable-runtime.md).
 
