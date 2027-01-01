@@ -7,6 +7,19 @@ import updater
 
 
 class SelectorTests(TestCase):
+    def test_launcher_ownership_via_directory_alias(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cli = root/'cli'
+            cli.mkdir()
+            (cli/'tgai').touch()
+            alias = root/'alias'
+            alias.symlink_to(cli, target_is_directory=True)
+            dest = root/'tgai'
+            dest.symlink_to(alias/'tgai')
+            self.assertTrue(il.owned(alias, dest))
+            self.assertFalse(il.owned(root/'other', dest))
+
     def test_backup_and_idempotence(self):
         with TemporaryDirectory() as tmp:
             root=Path(tmp);cli=root/'cli';cli.mkdir()

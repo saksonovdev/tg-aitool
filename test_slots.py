@@ -45,12 +45,16 @@ class SlotTests(TestCase):
         self.assertEqual(u.slots(),['v0.2.0-test',None])
 
     def test_build_environment(self):
-        with mock.patch.dict(u.os.environ,{'PIP_TARGET':'bad','PIP_PREFIX':'bad','PYTHONPATH':'bad'}):
+        redirects = ('PIP_TARGET', 'PIP_PREFIX', 'PYTHONPATH', 'GIT_DIR',
+                     'GIT_COMMON_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE')
+        with mock.patch.dict(u.os.environ, dict.fromkeys(redirects, 'bad')):
             with mock.patch.object(u.sp,'run') as proc:
                 u.run(self.store,'pip')
                 env=proc.call_args.kwargs['env']
                 self.assertEqual(env['PIP_CONFIG_FILE'],u.os.devnull)
-                for key in ('PIP_TARGET','PIP_PREFIX','PYTHONPATH'):self.assertNotIn(key,env)
+                self.assertEqual(env['GIT_OPTIONAL_LOCKS'], '0')
+                for key in redirects:
+                    self.assertNotIn(key,env)
 
     def test_service_recovery(self):
         self.enterContext(mock.patch.object(u,'LOCK',self.store.parent/'lock'))

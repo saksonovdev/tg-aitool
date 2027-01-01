@@ -1,0 +1,245 @@
+"""Exercise the old entry points and real selector in an isolated HOME."""
+import fcntl
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest import TestCase, mock
+
+import install_launcher
+import launcher
+import migrate
+import updater as u
+
+
+class MigrationTests(TestCase):
+    def setUp(self):
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.enterContext(mock.patch.dict(os.environ, HOME=str(self.home)))
+        self.source = self.home/'dev/tg-aitool'
+        self.entry = self.home/'bin/tgai'
+        self.entry.parent.mkdir()
+        self.backup = self.entry.with_name('tgai.before-stable')
+        store = self.home/'.local/share/tgai'
+        config = self.home/'.config/tg-aitool'
+        config.mkdir(parents=True)
+        self.settings = config/'config.json'
+        self.settings.write_text('{"allowed_chat_ids":[-42],"write_chat_ids":[-43]}')
+        self.enterContext(mock.patch.multiple(
+            u, STORE=store, STATE=store/'slots.json', LOCK=config/'lock'))
+        self.enterContext(redirect_stdout(io.StringIO()))
+        self.tty = self.enterContext(mock.patch.object(sys.stdin, 'isatty', return_value=True))
+        self.answer = self.enterContext(mock.patch('builtins.input', return_value='да'))
+        self.identities = {}
+        self.enterContext(mock.patch.object(u, 'identity', side_effect=self.identities.__getitem__))
+        self.enterContext(mock.patch.object(u, 'run', return_value=''))
+        self.running = self.enterContext(mock.patch.object(u.lifecycle, 'running', return_value=False))
+        self.stop = self.enterContext(mock.patch.object(u.lifecycle, 'stop'))
+        self.start = self.enterContext(mock.patch.object(u, 'start_checked'))
+        self.stage = self.enterContext(mock.patch.object(u, 'stage', side_effect=self.prepare))
+        self.target = 'v0.1.2-new'
+
+    def pair(self, cli, version):
+        for folder in (cli, cli.parent/'telegram-mcp'):
+            directory = folder/'.venv/bin'
+            directory.mkdir(parents=True)
+            (directory/'python').touch(mode=0o700)
+        (cli.parent/'telegram-mcp/.venv/bin/telegram-mcp').touch(mode=0o700)
+        (cli/'tgai').write_text(f'print({version!r})')
+        (cli/'tgai').chmod(0o700)
+        self.identities[cli] = [version, migrate.COMMITS[version], 'a'*40]
+        if cli != self.source:
+            u.record(cli).write_text(json.dumps(self.identities[cli]))
+
+    def legacy(self):
+        self.pair(self.source, '0.1.0')
+        self.entry.symlink_to(self.source/'tgai')
+
+    def stable(self):
+        key = 'v0.1.1-old'
+        cli = u.active(key)
+        self.pair(cli, '0.1.1')
+        u.activate(key, 'v0.1.0-older')
+        install_launcher.publish(self.source, self.entry)
+        return cli
+
+    def prepare(self, tag, cli, *, expected_commit):
+        self.assertEqual((tag, expected_commit), ('v0.1.2', migrate.COMMITS['0.1.2']))
+        self.pair(u.active(self.target), '0.1.2')
+        return self.target
+
+    def test_from_v010_preserves_original_entry_and_settings(self):
+        self.legacy()
+        before = self.settings.read_bytes()
+        migrate.migrate(self.source, self.entry)
+        self.assertEqual(u.slots(), [self.target, None])
+        self.assertEqual(self.backup.resolve(), self.source/'tgai')
+        self.assertEqual(self.settings.read_bytes(), before)
+        self.assertEqual(launcher.selected(u.STORE), u.active(self.target)/'tgai')
+        actual = subprocess.check_output([sys.executable, '-I', self.entry, 'version'], text=True)
+        self.assertEqual(actual.strip(), '0.1.2')
+        migrate.migrate(self.source, self.entry)
+        self.stage.assert_called_once()
+        self.answer.assert_called_once()
+        self.stop.assert_not_called()
+        self.start.assert_not_called()
+
+    def test_stable_without_dev_uses_active_pair_and_keeps_launcher(self):
+        cli = self.stable()
+        original = self.entry.stat().st_ino
+        self.assertFalse(self.source.exists())
+        migrate.migrate(self.source, self.entry)
+        self.assertEqual(self.stage.call_args.args[1], cli)
+        self.assertEqual(u.slots(), [self.target, cli.parent.name])
+        self.assertEqual(self.entry.stat().st_ino, original)
+        self.assertFalse(self.backup.exists())
+
+    def test_known_wrapper_preserved_from_default_location(self):
+        self.source = self.home/'devel/projects/gh/saksonovdev/tg-aitool'
+        self.pair(self.source, '0.1.0')
+        wrapper = ('#!/data/data/com.termux/files/usr/bin/python\nimport os,sys\n'
+                   'p=os.path.expanduser("~/devel/projects/gh/saksonovdev/tg-aitool/tgai")\n'
+                   'os.execv(sys.executable,[sys.executable,p,*sys.argv[1:]])\n')
+        self.entry.write_text(wrapper)
+        self.entry.chmod(0o700)
+        migrate.migrate(self.source, self.entry)
+        self.assertEqual(self.backup.read_text(), wrapper)
+        self.assertEqual(self.entry.read_bytes(), install_launcher.payload(self.source))
+
+    def test_interrupted_after_activation_only_finishes_launcher(self):
+        self.legacy()
+        self.pair(u.active(self.target), '0.1.2')
+        u.activate(self.target, None)
+        migrate.migrate(self.source, self.entry)
+        self.stage.assert_not_called()
+        self.stop.assert_not_called()
+        self.assertEqual(self.backup.resolve(), self.source/'tgai')
+        self.assertEqual(u.slots(), [self.target, None])
+
+    def test_failed_launcher_replace_is_retryable(self):
+        self.legacy()
+        replace = os.replace
+
+        def fail_entry(src, dest):
+            if dest == self.entry:
+                raise OSError('write failed')
+            replace(src, dest)
+
+        with mock.patch('os.replace', side_effect=fail_entry):
+            with self.assertRaisesRegex(ValueError, 'Переключение'):
+                migrate.migrate(self.source, self.entry)
+        self.assertFalse(u.STATE.exists())
+        self.assertEqual(list(self.entry.parent.glob('tgai*')), [self.entry])
+        self.assertEqual(self.entry.resolve(), self.source/'tgai')
+        self.target = 'v0.1.2-retry'
+        migrate.migrate(self.source, self.entry)
+        self.assertEqual(u.slots(), [self.target, None])
+
+    def test_check_decline_and_non_interactive_input_do_not_prepare_or_write(self):
+        self.legacy()
+        before = set(self.home.rglob('*'))
+        migrate.migrate(self.source, self.entry, check=True)
+        self.answer.return_value = 'нет'
+        migrate.migrate(self.source, self.entry)
+        self.tty.return_value = False
+        migrate.migrate(self.source, self.entry)
+        self.answer.assert_called_once()
+        self.stage.assert_not_called()
+        self.running.assert_not_called()
+        self.assertEqual(set(self.home.rglob('*')), before)
+
+    def test_foreign_command_backup_and_unknown_commit_are_preserved(self):
+        self.legacy()
+        self.backup.write_text('keep')
+        with self.assertRaises(ValueError):
+            migrate.migrate(self.source, self.entry)
+        self.assertEqual(self.backup.read_text(), 'keep')
+        self.backup.unlink()
+        self.identities[self.source][1] = 'f'*40
+        with self.assertRaises(ValueError):
+            migrate.migrate(self.source, self.entry)
+        self.entry.unlink()
+        self.entry.write_text('foreign')
+        self.entry.chmod(0o700)
+        with self.assertRaises(ValueError):
+            migrate.migrate(self.source, self.entry)
+        self.assertEqual(self.entry.read_text(), 'foreign')
+        self.answer.assert_not_called()
+
+    def test_bad_receipt_or_selector_never_falls_back_to_dev(self):
+        cli = self.stable()
+        u.record(cli).write_text('[]')
+        with self.assertRaises(ValueError):
+            migrate.migrate(self.source, self.entry)
+        u.STATE.write_text('[null, null]')
+        with self.assertRaises(ValueError):
+            migrate.migrate(self.source, self.entry)
+        u.STATE.unlink()
+        u.STATE.symlink_to(self.home/'missing')
+        with self.assertRaises(ValueError):
+            migrate.migrate(self.source, self.entry)
+        self.stage.assert_not_called()
+
+    def test_check_refuses_missing_or_linked_environment(self):
+        self.legacy()
+        venv = self.source/'.venv'
+        venv.rename(self.source/'elsewhere')
+        with self.assertRaisesRegex(ValueError, 'Python'):
+            migrate.migrate(self.source, self.entry, check=True)
+        venv.symlink_to(self.source/'elsewhere')
+        with self.assertRaisesRegex(ValueError, 'Ссылка'):
+            migrate.migrate(self.source, self.entry, check=True)
+        self.stage.assert_not_called()
+
+    def test_changed_installation_during_preparation_cancels_switch(self):
+        self.legacy()
+
+        def change(*args, **kwargs):
+            target = self.prepare(*args, **kwargs)
+            self.entry.unlink()
+            self.entry.write_text('other')
+            return target
+
+        self.stage.side_effect = change
+        with self.assertRaises(ValueError):
+            migrate.migrate(self.source, self.entry)
+        self.assertEqual(self.entry.read_text(), 'other')
+        self.stop.assert_not_called()
+        self.assertFalse(u.STATE.exists())
+
+    def test_concurrent_update_does_not_prepare(self):
+        self.legacy()
+        with u.LOCK.with_name('update.lock').open('a') as other:
+            fcntl.flock(other, fcntl.LOCK_EX)
+            with self.assertRaises(BlockingIOError):
+                migrate.migrate(self.source, self.entry)
+        self.stage.assert_not_called()
+        self.assertFalse(u.STATE.exists())
+
+    def test_failure_to_restart_uses_the_original_source(self):
+        self.legacy()
+        self.running.side_effect = [True, False, False]
+        self.start.side_effect = [ValueError('not healthy'), None]
+        with self.assertRaisesRegex(ValueError, 'Переключение'):
+            migrate.migrate(self.source, self.entry)
+        self.stop.assert_called_once_with(self.source.parent/'telegram-mcp/.venv/bin/telegram-mcp', u.LOCK)
+        self.assertEqual(self.start.call_args_list, [mock.call(), mock.call(self.source)])
+        self.assertFalse(u.STATE.exists())
+        self.assertTrue(self.entry.is_symlink())
+        self.assertFalse(self.backup.exists())
+
+    def test_publication_failure_restores_both_slots_and_previous_service(self):
+        cli = self.stable()
+        before = u.slots()
+        self.running.side_effect = [True, True, False]
+        with mock.patch.object(install_launcher, 'publish', side_effect=OSError('read only')):
+            with self.assertRaisesRegex(ValueError, 'Переключение'):
+                migrate.migrate(self.source, self.entry)
+        self.assertEqual(u.slots(), before)
+        self.assertEqual(self.stop.call_count, 2)
+        self.assertEqual(self.start.call_args_list, [mock.call(), mock.call(cli)])
+        self.assertEqual(launcher.selected(u.STORE), cli/'tgai')

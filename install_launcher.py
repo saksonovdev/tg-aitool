@@ -5,14 +5,15 @@ from pathlib import Path
 
 
 def payload(cli):
-    template=(cli/'launcher.py').read_text()
+    # A v0.1.0 source has no template; use the one shipped with this installer.
+    template = Path(__file__).with_name('launcher.py').read_text()
     return template.replace('SOURCE = None  # bootstrap fills only this literal',
                             'SOURCE = '+repr(str(cli))).encode()
 
 
 def owned(cli,dest):
     if dest.is_symlink():
-        return dest.resolve()==cli/'tgai'
+        return dest.resolve() == cli.resolve() / 'tgai'
     if not dest.is_file() or dest.stat().st_size>65536:
         return False
     old = ('#!/data/data/com.termux/files/usr/bin/python\nimport os,sys\n'
@@ -20,22 +21,38 @@ def owned(cli,dest):
            'os.execv(sys.executable,[sys.executable,p,*sys.argv[1:]])\n')
     if cli == Path.home()/'devel/projects/gh/saksonovdev/tg-aitool' and dest.read_bytes()==old.encode():
         return True
-    return (cli/'launcher.py').is_file() and dest.read_bytes()==payload(cli)
+    return dest.read_bytes()==payload(cli)
 
 
 def publish(cli,dest):
     data=payload(cli)
+    backup = None
     if os.path.lexists(dest):
         if not owned(cli,dest):raise ValueError('Чужая команда tgai')
         if not dest.is_symlink() and dest.read_bytes()==data:
             if not os.access(dest,os.X_OK):raise ValueError('tgai не исполняемый')
             return
         backup=dest.with_name('tgai.before-stable')
-        if dest.is_symlink():backup.symlink_to(os.readlink(dest))
-        else:os.link(dest,backup)
-    with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as out:
-        out.write(data); out.flush();os.fchmod(out.fileno(),0o700);os.fsync(out.fileno())
-    os.replace(out.name,dest)
+    out = tempfile.NamedTemporaryFile(dir=dest.parent, delete=False)
+    try:
+        with out:
+            out.write(data)
+            out.flush()
+            os.fchmod(out.fileno(), 0o700)
+            os.fsync(out.fileno())
+        if backup is not None:
+            if dest.is_symlink():
+                backup.symlink_to(os.readlink(dest))
+            else:
+                os.link(dest, backup)
+        try:
+            os.replace(out.name, dest)
+        except OSError:
+            if backup is not None:
+                backup.unlink()
+            raise
+    finally:
+        Path(out.name).unlink(missing_ok=True)
 
 
 if __name__=='__main__':
