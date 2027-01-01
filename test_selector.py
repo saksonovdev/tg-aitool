@@ -1,12 +1,27 @@
+import os
+import shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase, mock
-import shutil
+
 import install_launcher as il
 import updater
 
 
 class SelectorTests(TestCase):
+    def test_launcher_ownership_via_directory_alias(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cli = root/'cli'
+            cli.mkdir()
+            (cli/'tgai').touch()
+            alias = root/'alias'
+            alias.symlink_to(cli, target_is_directory=True)
+            dest = root/'tgai'
+            dest.symlink_to(alias/'tgai')
+            self.assertTrue(il.owned(alias, dest))
+            self.assertFalse(il.owned(root/'other', dest))
+
     def test_backup_and_idempotence(self):
         with TemporaryDirectory() as tmp:
             root=Path(tmp);cli=root/'cli';cli.mkdir()
@@ -24,6 +39,37 @@ class SelectorTests(TestCase):
             dest=Path(tmp)/'tgai';dest.write_text('other')
             with self.assertRaises(ValueError):il.publish(Path.cwd(),dest)
             self.assertEqual(dest.read_text(),'other')
+
+    def test_first_publication_cannot_replace_a_new_command(self):
+        with TemporaryDirectory() as tmp:
+            dest = Path(tmp)/'tgai'
+            with mock.patch('os.fsync', side_effect=lambda fd: dest.write_text('other')), \
+                    self.assertRaises((ValueError, FileExistsError)):
+                il.publish(Path.cwd(), dest)
+            self.assertEqual(dest.read_text(), 'other')
+            self.assertEqual(list(dest.parent.iterdir()), [dest])
+
+    def test_recheck_link_after_creating_the_backup(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cli = root/'cli'
+            cli.mkdir()
+            (cli/'tgai').touch()
+            dest = root/'tgai'
+            dest.symlink_to(cli/'tgai')
+            backup = root/'tgai.before-stable'
+            symlink = os.symlink
+
+            def replace_after_backup(source, path, *args, **kwargs):
+                symlink(source, path, *args, **kwargs)
+                if Path(path) == backup:
+                    dest.unlink()
+                    dest.write_text('other')
+
+            with mock.patch('os.symlink', side_effect=replace_after_backup), \
+                    self.assertRaises(ValueError):
+                il.publish(cli, dest)
+            self.assertEqual(dest.read_text(), 'other')
 
     def test_restart_uses_selected_cli(self):
         with mock.patch.object(updater,'slots',return_value=['v0.1.1-new',None]), mock.patch.object(updater.sp,'run',side_effect=RuntimeError) as run:
@@ -43,10 +89,10 @@ class SelectorTests(TestCase):
             root=Path(tmp);store=root/'store';slot=store/'v0.1.1-test'
             cli=slot/'tg-aitool';cli.mkdir(parents=True);(cli/'tgai').touch()
             state=store/'slots.json';state.write_text('[null,null]')
-            with mock.patch.object(launcher,'SOURCE',str(root)):
-                with self.assertRaises(ValueError):launcher.selected(store)
+            with mock.patch.object(launcher,'SOURCE',str(root)), self.assertRaises(ValueError):
+                launcher.selected(store)
             state.write_text('["v0.1.1-test",null]')
             (slot/'telegram-mcp').symlink_to(root)
             with self.assertRaises(ValueError):launcher.selected(store)
-            with mock.patch.object(updater,'STORE',store):
-                with self.assertRaisesRegex(ValueError,'Ссылка'):updater.verify(cli)
+            with mock.patch.object(updater,'STORE',store), self.assertRaisesRegex(ValueError,'Ссылка'):
+                updater.verify(cli)

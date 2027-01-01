@@ -1,18 +1,20 @@
 """Install the small selector. Never modify a foreign launcher or a release slot."""
 import os
 import tempfile
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
 def payload(cli):
-    template=(cli/'launcher.py').read_text()
+    # A v0.1.0 source has no template; use the one shipped with this installer.
+    template = Path(__file__).with_name('launcher.py').read_text()
     return template.replace('SOURCE = None  # bootstrap fills only this literal',
                             'SOURCE = '+repr(str(cli))).encode()
 
 
 def owned(cli,dest):
     if dest.is_symlink():
-        return dest.resolve()==cli/'tgai'
+        return dest.resolve() == cli.resolve() / 'tgai'
     if not dest.is_file() or dest.stat().st_size>65536:
         return False
     old = ('#!/data/data/com.termux/files/usr/bin/python\nimport os,sys\n'
@@ -20,27 +22,100 @@ def owned(cli,dest):
            'os.execv(sys.executable,[sys.executable,p,*sys.argv[1:]])\n')
     if cli == Path.home()/'devel/projects/gh/saksonovdev/tg-aitool' and dest.read_bytes()==old.encode():
         return True
-    return (cli/'launcher.py').is_file() and dest.read_bytes()==payload(cli)
+    return dest.read_bytes()==payload(cli)
 
 
-def publish(cli,dest):
-    data=payload(cli)
-    if os.path.lexists(dest):
-        if not owned(cli,dest):raise ValueError('Чужая команда tgai')
-        if not dest.is_symlink() and dest.read_bytes()==data:
-            if not os.access(dest,os.X_OK):raise ValueError('tgai не исполняемый')
+def backup_for(dest):
+    """Reuse only an exact backup of the verified entry after an interrupted replace."""
+    backup = dest.with_name('tgai.before-stable')
+    if not os.path.lexists(backup):
+        return backup
+    if dest.is_symlink() and backup.is_symlink() and dest.readlink() == backup.readlink():
+        return None
+    if not dest.is_symlink() and not backup.is_symlink() and dest.samefile(backup):
+        return None
+    raise ValueError('Резервная копия tgai.before-stable уже существует')
+
+
+@dataclass
+class LauncherUpdate:
+    """Track the file prepared by this attempt across the whole slot switch."""
+    cli: Path
+    dest: Path
+    _prepared: os.stat_result | None = field(init=False, default=None)
+
+    def committed(self):
+        if self._prepared is None:
+            return False
+        try:
+            return os.path.samestat(self._prepared, self.dest.lstat())
+        except FileNotFoundError:
+            return False
+
+    def validate_entry(self):
+        if os.path.lexists(self.dest) and not owned(self.cli, self.dest):
+            raise ValueError('Чужая команда tgai')
+
+    def _require_unchanged(self, original):
+        self.validate_entry()
+        if not os.path.samestat(original, self.dest.lstat()):
+            raise ValueError('Команда tgai изменилась во время установки')
+
+    def publish(self):
+        data = payload(self.cli)
+        dest = self.dest
+        original = dest.lstat() if os.path.lexists(dest) else None
+        self.validate_entry()
+        if original is not None and not dest.is_symlink() and dest.read_bytes() == data:
+            if not os.access(dest, os.X_OK):
+                raise ValueError('tgai не исполняемый')
             return
-        backup=dest.with_name('tgai.before-stable')
-        if dest.is_symlink():backup.symlink_to(os.readlink(dest))
-        else:os.link(dest,backup)
-    with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as out:
-        out.write(data); out.flush();os.fchmod(out.fileno(),0o700);os.fsync(out.fileno())
-    os.replace(out.name,dest)
+        temporary = None
+        try:
+            with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as out:
+                temporary = Path(out.name)
+                out.write(data)
+                out.flush()
+                os.fchmod(out.fileno(), 0o700)
+                os.fsync(out.fileno())
+                self._prepared = os.fstat(out.fileno())
+            if original is None:
+                # First installation must never replace a newly created command.
+                os.link(temporary, dest)
+                return
+            # The installer lock serializes our writers. Recheck external changes
+            # after slow I/O and after making (or reusing) the backup.
+            self._require_unchanged(original)
+            backup = backup_for(dest)
+            if backup is not None:
+                if dest.is_symlink():
+                    backup.symlink_to(os.readlink(dest))
+                else:
+                    os.link(dest, backup)
+            if backup_for(dest) is not None:
+                raise ValueError('Резервная копия tgai исчезла во время установки')
+            self._require_unchanged(original)
+            try:
+                os.replace(temporary, dest)
+            except (OSError, KeyboardInterrupt):
+                if backup is not None and not self.committed() and backup_for(dest) is None:
+                    backup.unlink()
+                raise
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+
+
+def publish(cli, dest):
+    LauncherUpdate(cli, dest).publish()
 
 
 if __name__=='__main__':
-    import updater, launcher
     import fcntl
+
+    import launcher
+    import updater
+
     os.umask(0o077)
     cli=Path(__file__).resolve().parent
     dest=Path(os.environ['PREFIX'])/'bin/tgai'

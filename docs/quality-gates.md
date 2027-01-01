@@ -31,6 +31,7 @@
 |---|---|
 | Отказ запуска удалённых команд и выбор установленной версии | [CLI](../test_cli_trim.py), [загрузчик](../test_launcher.py), [селектор](../test_selector.py) |
 | Подготовка пары, переключение и восстановление | [Установщик](../test_bootstrap.py), [обновление](../test_update.py), [слоты](../test_slots.py) |
+| Версия серверного пакета, выбор окружения и переход со старых тегов | [Подготовка слота](../test_stage.py), [миграция](../test_migrate.py) |
 | Остановка и диагностика процесса | [tmux](../test_stop.py), [doctor](../test_diagnostics.py) |
 | Изменения разрешений, навигация и отмена | [TUI](../test_picker.py) |
 | Архивные сценарии Bridge, отдельно от действующего сервера | [Формат](../test_content.py), [FakeTelegram](../test_read.py), [loopback](../test_bridge_local.py) |
