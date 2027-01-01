@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import pty
+import select
 import subprocess
 import sys
 import tempfile
@@ -15,6 +16,8 @@ TMUX = """#!/bin/sh
 case "$STATE" in
     running) printf 'other\\ntgai\\ntgai-dev\\n' ;;
     error) echo 'permission denied' >&2; exit 1 ;;
+    library) echo 'tmux: failed to load library: No such file or directory' >&2; exit 1 ;;
+    missing) echo 'error connecting to /fake/socket (No such file or directory)' >&2; exit 1 ;;
     stopped) echo 'no server running on /fake/socket' >&2; exit 1 ;;
     similar)
         if [ "$*" = "has-session -t =tgai" ]; then
@@ -26,6 +29,10 @@ esac
 """
 EDITOR = """#!/bin/sh
 printf '%s\\n' "$1" >> "$HOME/opened"
+if [ "$PROBE" = hold ]; then
+    echo ready >&2
+    read -r reply
+fi
 if [ "$PROBE" = yes ]; then
     PROBE=no RESULT=0 "$PYTHON" -B "$CLI" config
     echo "$?" > "$HOME/parallel"
@@ -56,8 +63,8 @@ class ConfigLockTest(unittest.TestCase):
             path = self.home / name
             path.write_text(script)
             path.chmod(0o700)
-        master, self.tty = pty.openpty()
-        self.addCleanup(os.close, master)
+        self.tty_master, self.tty = pty.openpty()
+        self.addCleanup(os.close, self.tty_master)
         self.addCleanup(os.close, self.tty)
 
     def config_command(self, state, probe="no", result=0):
@@ -71,7 +78,7 @@ class ConfigLockTest(unittest.TestCase):
         return proc
 
     def test_refusal_has_no_side_effects(self):
-        for state in ("running", "error", "locked"):
+        for state in ("running", "error", "library", "locked"):
             for existing in (False, True):
                 with self.subTest(state=state, existing=existing):
                     self.opened.unlink(missing_ok=True)
@@ -124,6 +131,29 @@ class ConfigLockTest(unittest.TestCase):
 
     def test_stopped(self):
         self.check_editor("stopped", 0)
+
+    def test_missing_socket(self):
+        self.check_editor("missing", 0)
+
+    def test_editor_keeps_lock_if_cli_exits_early(self):
+        env = dict(HOME=str(self.home), PATH=str(self.home), STATE="stopped",
+                   EDITOR=str(self.home / "editor"), PROBE="hold", RESULT="0")
+        with subprocess.Popen([sys.executable, "-B", str(CLI), "config"], cwd=self.home,
+                              env=env, stdin=self.tty, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.PIPE) as parent:
+            try:
+                self.assertTrue(select.select([parent.stderr], [], [], 5)[0])
+                self.assertEqual(parent.stderr.readline(), b"ready\n")
+                parent.terminate()
+                parent.wait(timeout=5)
+                with self.lock.open("a") as lock, self.assertRaises(BlockingIOError):
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            finally:
+                os.write(self.tty_master, b"done\n")
+                self.assertTrue(select.select([parent.stderr], [], [], 5)[0])
+                self.assertEqual(parent.stderr.read(1), b"")
+        with self.lock.open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
     def test_similar_session_and_editor_failure(self):
         self.check_editor("similar", 7)
