@@ -1,4 +1,4 @@
-"""Stop only a verified tgai server, without killing a session or unrelated panes."""
+"""Confirm the tgai server process without signalling unrelated panes."""
 import fcntl
 import os
 import re
@@ -53,6 +53,17 @@ def server_pane(server, lock):
             not any(os.readlink(f) == str(lock) for f in (proc/'fd').iterdir())):
         raise SystemExit('Не удалось подтвердить процесс telegram-mcp. Ctrl+C не отправлен.')
     return pane
+
+
+def wait_for_server(server, lock, timeout=15):
+    """The tmux pane starts as tgai _run, which can still fail its account check."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline and running():
+        try:
+            return server_pane(server, lock)
+        except (SystemExit, FileNotFoundError, ProcessLookupError):
+            time.sleep(.2)
+    raise SystemExit('Запуск MCP не подтверждён. Проверь tgai doctor и аккаунт через tgai me.')
 
 
 def stop(server, lock, timeout=8):

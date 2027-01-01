@@ -2,6 +2,7 @@
 
 ## В разработке
 
+- [Привязка прав и токена MCP к аккаунту Telegram](https://github.com/saksonovdev/tg-aitool/issues/18). При переходе со старого формата сначала останови MCP. После обновления [заново выбери чаты и замени заголовок в клиентах](README.md#привязка-к-аккаунту).
 - При [ошибке в `config.json`](https://github.com/saksonovdev/tg-aitool/issues/24) `tgai start` и `tgai permissions` подсказывают, как исправить файл, до подключения к Telegram. Проверяются оба списка прав.
 - [`tgai permissions`](https://github.com/saksonovdev/tg-aitool/issues/20) отменяет сохранение при конфликте, в том числе если `config.json` удалили во время выбора чатов.
 - [`tgai config`](https://github.com/saksonovdev/tg-aitool/issues/19) открывает редактор только после проверки остановки MCP и удерживает блокировку сессии до закрытия редактора. Сервер читает права под этой же блокировкой.

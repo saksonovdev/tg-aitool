@@ -9,6 +9,8 @@ import tempfile
 import unittest
 
 import access
+from account import binding
+from test_owner_flow import install_telegram
 
 
 class ConfigValidation(unittest.TestCase):
@@ -73,16 +75,13 @@ esac
 ''')
         executable(cli.parent / "telegram-mcp/.venv/bin/telegram-mcp",
                    'echo "MCP:$TELEGRAM_ALLOWED_CHAT_IDS" > "$HOME/effect"')
-        executable(home / "editor", '''
-echo '{"allowed_chat_ids":[-42],"write_chat_ids":[73]}' > "$1"
-''')
         (home / "sitecustomize.py").write_text("""
 import sys
 sys.stdin.isatty = sys.stdout.isatty = lambda: True
 """)
-        (home / "telethon").mkdir()
-        (home / "telethon/__init__.py").write_text("functions = types = utils = None")
-        (home / "telethon/sync.py").write_text("""
+        (cli / "telethon").mkdir()
+        (cli / "telethon/__init__.py").write_text("functions = types = utils = None")
+        (cli / "telethon/sync.py").write_text("""
 from pathlib import Path
 def TelegramClient(*args, **kwargs):
     (Path.home() / 'effect').write_text('Telegram')
@@ -144,6 +143,15 @@ def TelegramClient(*args, **kwargs):
 
     def test_repair(self):
         self.config.write_text('{"PRIVATE":')
+        repaired = dict(allowed_chat_ids=[-42], write_chat_ids=[73], owner_id=101,
+                        token_binding=binding(101, 'x' * 32))
+        executable(self.home/'editor', f"""echo '{json.dumps(repaired)}' > "$1" """)
+        # A separate venv probe ignores PYTHONPATH and checks the confirmed account.
+        install_telegram(self.cli.parent)
+        (self.config.parent/'aitool.session').write_text('101')
+        # This shell stub has no pane. test_stop exercises real /proc and tmux.
+        with (self.cli.parent/'lifecycle.py').open('a') as out:
+            out.write("\ndef server_pane(server, lock): return '%1'\n")
         for cmd in ("config", "start", "_run"):
             result = self.invoke(cmd)
             self.assertEqual(result.returncode, 0, result.stderr)

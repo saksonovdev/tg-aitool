@@ -9,6 +9,8 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import dialogs
+from access import load_config
+from account import binding
 from picker import Picker
 
 
@@ -42,7 +44,7 @@ class PermissionSave(unittest.TestCase):
         with (patch.object(Picker, 'run', side_effect=run) as picker,
               redirect_stdout(output), redirect_stderr(output)):
             try:
-                dialogs.permissions({11: 'A', 22: 'B'}, [], {11: 1, 22: 2})
+                dialogs.permissions({11: 'A', 22: 'B'}, [], {11: 1, 22: 2}, 101, load_config(self.path))
             except SystemExit as exc:
                 output.write(str(exc))
                 status = exc.code
@@ -94,5 +96,7 @@ class PermissionSave(unittest.TestCase):
                 self.put(before)
                 self.assertIsNone(self.menu(lambda: None))
                 expected = json.loads(before or b'{}')
-                expected.update(allowed_chat_ids=[11], write_chat_ids=[22])
+                key = (self.path.parent / 'token').read_text()
+                expected.update(allowed_chat_ids=[11], write_chat_ids=[22],
+                                owner_id=101, token_binding=binding(101, key))
                 self.assertEqual(json.loads(self.path.read_bytes()), expected)
