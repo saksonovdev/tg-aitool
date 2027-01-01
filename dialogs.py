@@ -1,8 +1,9 @@
 """Local Telegram account and read allowlist UI. Never exposed as MCP tools."""
-import json, logging, os, sys, tempfile, unicodedata
+import json, logging, sys, unicodedata
 from pathlib import Path
 from telethon.sync import TelegramClient
 from telethon import functions, types, utils
+from access import save_config, snapshot
 
 BASE = Path.home() / '.config/tg-aitool'
 CONFIG = BASE / 'config.json'
@@ -48,7 +49,8 @@ def in_folder(f,d,me):
 
 
 def permissions(rows,folders,dates):
-    cfg = json.loads(CONFIG.read_text()) if CONFIG.exists() else {}
+    original = snapshot(CONFIG)
+    cfg = json.loads(original.data) if original is not None else {}
     ids = cfg.get('allowed_chat_ids', [])
     if not isinstance(ids, list) or not all(type(i) is int and i not in (0, 777000) for i in ids):
         sys.exit('Некорректный список: проверь tgai config')
@@ -68,13 +70,10 @@ def permissions(rows,folders,dates):
     new,write=selection
     if not (new | write) <= rows.keys() or not write-set(w) <= dates.keys():
         sys.exit('Ошибка выбора')
-    if CONFIG.exists() and json.loads(CONFIG.read_text()) != cfg:
-        sys.exit('Настройки изменены извне. Открой меню заново.')
     cfg['allowed_chat_ids'] = sorted(new)
     cfg['write_chat_ids'] = sorted(write)
-    with tempfile.NamedTemporaryFile('w',dir=CONFIG.parent,delete=False) as f:
-        json.dump(cfg,f,ensure_ascii=False,indent=2); f.write('\n')
-    os.replace(f.name,CONFIG)
+    if not save_config(CONFIG, original, cfg):
+        sys.exit('Настройки изменены извне. Открой меню заново.')
     print(f'Сохранено: R={len(new)}, W={len(write)}. Запуск: tgai start · только чтение')
 
 
