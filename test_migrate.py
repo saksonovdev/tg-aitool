@@ -98,6 +98,51 @@ class MigrationTests(TestCase):
         self.assertEqual(self.entry.stat().st_ino, original)
         self.assertFalse(self.backup.exists())
 
+    def test_stable_with_dangling_legacy_link_uses_the_slot(self):
+        cli = self.stable()
+        self.entry.unlink()
+        self.entry.symlink_to(self.source/'tgai')
+        self.assertFalse(self.entry.exists())
+        migrate.migrate(self.source, self.entry, check=True)
+        migrate.migrate(self.source, self.entry)
+        self.assertEqual(self.stage.call_args.args[1], cli)
+        self.assertEqual(u.slots(), [self.target, cli.parent.name])
+        self.assertEqual(self.backup.readlink(), self.source/'tgai')
+        self.assertFalse(self.entry.is_symlink())
+
+    def test_legacy_rollback_requires_source_receipt_and_restores_selector_on_failure(self):
+        self.legacy()
+        u.activate(None, 'v0.1.1-older')
+        original = u.STATE.read_bytes()
+        u.record(self.source).write_text('[]')
+        with self.assertRaises(ValueError):
+            migrate.migrate(self.source, self.entry, check=True)
+        u.record(self.source).write_text(json.dumps(self.identities[self.source]))
+        self.running.side_effect = [True, False, False]
+        self.start.side_effect = [ValueError('not healthy'), None]
+        with self.assertRaisesRegex(ValueError, 'Переключение'):
+            migrate.migrate(self.source, self.entry)
+        self.assertEqual(u.STATE.read_bytes(), original)
+        self.assertTrue(self.entry.is_symlink())
+        self.assertEqual(self.start.call_args, mock.call(self.source))
+        self.target = 'v0.1.2-retry'
+        self.running.side_effect = [False]
+        migrate.migrate(self.source, self.entry)
+        self.assertEqual(u.slots(), [self.target, None])
+
+    def test_null_selector_exception_cannot_select_an_unverified_source(self):
+        self.legacy()
+        for key in (None, 'v..-old', '../old'):
+            u.activate(None, key)
+            with self.assertRaises(ValueError):
+                migrate.migrate(self.source, self.entry)
+        u.activate(None, 'v0.1.1-older')
+        self.identities[self.source] = ['0.1.1', migrate.COMMITS['0.1.1'], 'a'*40]
+        u.record(self.source).write_text(json.dumps(self.identities[self.source]))
+        with self.assertRaises(ValueError):
+            migrate.migrate(self.source, self.entry)
+        self.stage.assert_not_called()
+
     def test_known_wrapper_preserved_from_default_location(self):
         self.source = self.home/'devel/projects/gh/saksonovdev/tg-aitool'
         self.pair(self.source, '0.1.0')
@@ -138,6 +183,34 @@ class MigrationTests(TestCase):
         self.target = 'v0.1.2-retry'
         migrate.migrate(self.source, self.entry)
         self.assertEqual(u.slots(), [self.target, None])
+
+    def test_interrupt_between_backup_and_replace_is_retryable(self):
+        self.legacy()
+        replace = os.replace
+
+        def interrupt(src, dest):
+            if dest == self.entry:
+                self.assertEqual(self.backup.readlink(), self.entry.readlink())
+                raise KeyboardInterrupt
+            replace(src, dest)
+
+        with mock.patch('os.replace', side_effect=interrupt):
+            with self.assertRaisesRegex(ValueError, 'Переключение'):
+                migrate.migrate(self.source, self.entry)
+        self.assertFalse(u.STATE.exists())
+        self.assertTrue(self.entry.is_symlink())
+        self.target = 'v0.1.2-retry'
+        migrate.migrate(self.source, self.entry)
+        self.assertEqual(self.backup.readlink(), self.source/'tgai')
+        self.assertEqual(u.slots(), [self.target, None])
+
+    def test_foreign_backup_link_is_never_replaced(self):
+        self.legacy()
+        self.backup.symlink_to(self.home/'other')
+        with self.assertRaises(ValueError):
+            migrate.migrate(self.source, self.entry)
+        self.assertEqual(self.backup.readlink(), self.home/'other')
+        self.stage.assert_not_called()
 
     def test_check_decline_and_non_interactive_input_do_not_prepare_or_write(self):
         self.legacy()

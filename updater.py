@@ -97,10 +97,17 @@ def run(cwd, *args):
 
 
 def slots():
-    if not STATE.exists():return [None,None]
-    items=json.loads(STATE.read_text())
-    if not isinstance(items,list) or len(items)!=2 or not all(i is None or isinstance(i,str) and re.fullmatch(r'v[0-9.]+-[a-zA-Z0-9_]+',i) for i in items):
+    if not os.path.lexists(STATE):
+        return [None, None]
+    if STATE.is_symlink() or not STATE.is_file():
         raise ValueError('Неверный файл slots.json')
+    items = json.loads(STATE.read_text())
+    if not isinstance(items, list) or len(items) != 2:
+        raise ValueError('Неверный файл slots.json')
+    for key in items:
+        if key is not None and not (isinstance(key, str) and re.fullmatch(
+                r'v[0-9]+\.[0-9]+\.[0-9]+-[a-zA-Z0-9_]+', key)):
+            raise ValueError('Неверное имя слота')
     return items
 
 

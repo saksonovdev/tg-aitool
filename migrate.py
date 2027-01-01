@@ -22,18 +22,25 @@ TARGET = '0.1.2'
 
 
 def installation(source, entry):
-    if not os.access(entry, os.X_OK) or not install_launcher.owned(source, entry):
+    if not install_launcher.owned(source, entry):
         raise ValueError('Проверь исходный каталог и владельца команды tgai')
+    if not entry.is_symlink() and not os.access(entry, os.X_OK):
+        raise ValueError('Команда tgai не исполняется')
     legacy = entry.is_symlink() or entry.read_bytes() != install_launcher.payload(source)
-    if legacy and os.path.lexists(entry.with_name('tgai.before-stable')):
-        raise ValueError('Резервная копия tgai.before-stable уже существует')
+    if legacy:
+        install_launcher.backup_for(entry)
 
-    cli = source
-    if os.path.lexists(updater.STATE):
-        cli = launcher.selected(updater.STORE).parent
     key, previous = updater.slots()
-    if cli != (updater.active(key) if key else source):
+    cli = launcher.selected(updater.STORE).parent if key else source
+    if key and cli != updater.active(key):
         raise ValueError('Выбор версии изменился')
+    # v0.1.0 rollback to the original pair wrote [null, previous] and
+    # source.json. Never apply this exception to a standalone launcher.
+    rolled_back = key is None and os.path.lexists(updater.STATE)
+    if rolled_back and (not legacy or previous is None):
+        raise ValueError('Нет активного слота')
+    if (cli / 'tgai').is_symlink() or not os.access(cli / 'tgai', os.X_OK):
+        raise ValueError('Недоступна выбранная команда tgai')
     for folder in (cli, cli.parent / 'telegram-mcp'):
         if folder.is_symlink() or (folder / '.venv').is_symlink():
             raise ValueError('Ссылка вместо компонента установки')
@@ -43,10 +50,12 @@ def installation(source, entry):
         raise ValueError('Отсутствует исполняемый файл MCP')
     identity = updater.identity(cli)
     version, commit, _ = identity
-    if COMMITS.get(version) != commit:
+    if COMMITS.get(version) != commit or (rolled_back and version != '0.1.0'):
         raise ValueError('Ожидается исходная установка v0.1.0 или v0.1.1')
-    if key and json.loads(updater.record(cli).read_text()) != identity:
-        raise ValueError('Ревизия установленной пары изменилась')
+    if key or rolled_back:
+        receipt = updater.record(cli)
+        if receipt.is_symlink() or not receipt.is_file() or json.loads(receipt.read_text()) != identity:
+            raise ValueError('Ревизия установленной пары изменилась')
     return cli, key, previous, identity, legacy
 
 

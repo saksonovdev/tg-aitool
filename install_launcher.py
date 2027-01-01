@@ -24,6 +24,18 @@ def owned(cli,dest):
     return dest.read_bytes()==payload(cli)
 
 
+def backup_for(dest):
+    """Reuse only an exact backup of the verified entry after an interrupted replace."""
+    backup = dest.with_name('tgai.before-stable')
+    if not os.path.lexists(backup):
+        return backup
+    if dest.is_symlink() and backup.is_symlink() and dest.readlink() == backup.readlink():
+        return None
+    if not dest.is_symlink() and not backup.is_symlink() and dest.samefile(backup):
+        return None
+    raise ValueError('Резервная копия tgai.before-stable уже существует')
+
+
 def publish(cli,dest):
     data=payload(cli)
     backup = None
@@ -32,7 +44,7 @@ def publish(cli,dest):
         if not dest.is_symlink() and dest.read_bytes()==data:
             if not os.access(dest,os.X_OK):raise ValueError('tgai не исполняемый')
             return
-        backup=dest.with_name('tgai.before-stable')
+        backup = backup_for(dest)
     out = tempfile.NamedTemporaryFile(dir=dest.parent, delete=False)
     try:
         with out:
