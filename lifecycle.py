@@ -12,18 +12,29 @@ def tmux(*args):
     return sp.run(['tmux', *args], text=True, capture_output=True, timeout=2, env=dict(os.environ, LC_ALL="C.UTF-8"))
 
 
-def running():
-    result=tmux('list-sessions','-F','#{session_name}')
-    if result.returncode==0:
-        return 'tgai' in result.stdout.splitlines()
-    error=(result.stderr or '').strip()
+def session_state(result):
+    """True for an exact match, False for a confirmed absence, None on ambiguity."""
+    error = (result.stderr or '').strip()
+    output = result.stdout or ''
+    if result.returncode == 0 and not error:
+        return 'tgai' in output.split('\n')
     # Only the missing server/socket diagnostics establish that tmux is stopped.
-    if result.returncode == 1 and re.fullmatch(
+    if result.returncode == 1 and not output.strip() and re.fullmatch(
         r'no server running on .+|error connecting to .+(?: \(No such file or directory\)|: No such file or directory)',
         error,
     ):
         return False
-    raise SystemExit('Не удалось проверить сессии tmux. Остановка не подтверждена.')
+    return None
+
+
+def running():
+    try:
+        active = session_state(tmux('list-sessions', '-F', '#{session_name}'))
+    except (OSError, sp.SubprocessError, UnicodeError):
+        active = None
+    if active is None:
+        raise SystemExit('Не удалось проверить сессии tmux. Остановка не подтверждена.')
+    return active
 
 
 def unlocked(path):
