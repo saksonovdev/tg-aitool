@@ -1,4 +1,6 @@
 """Manage private release slots without changing either working checkout."""
+import fcntl
+import http.client
 import json
 import os
 import re
@@ -6,14 +8,13 @@ import shutil
 import subprocess as sp
 import sys
 import tempfile
+import time
 import tomllib
 import venv
-import time
-import fcntl
-import http.client
-import lifecycle
 from pathlib import Path
 from typing import NamedTuple
+
+import lifecycle
 
 ROOT = Path(__file__).resolve().parent
 STORE = Path.home()/'.local/share/tgai'
@@ -113,15 +114,17 @@ def slots():
 
 def activate(current,previous):
     STORE.mkdir(parents=True,exist_ok=True,mode=0o700)
-    out = tempfile.NamedTemporaryFile('w', dir=STORE, delete=False)
+    temporary = None
     try:
-        with out:
+        with tempfile.NamedTemporaryFile('w', dir=STORE, delete=False) as out:
+            temporary = Path(out.name)
             json.dump([current, previous], out)
             out.flush()
             os.fsync(out.fileno())
-        os.replace(out.name, STATE)
+        os.replace(temporary, STATE)
     finally:
-        Path(out.name).unlink(missing_ok=True)
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
 def active(key):
@@ -275,7 +278,7 @@ def start_checked(cli=None):
 LOCK=Path.home()/'.config/tg-aitool/lock'
 
 
-def switch(target, key, previous, *, current=None, launcher=None):
+def switch(target, key, previous, *, current=None, current_identity=None, launcher=None):
     current = current or active(key)
     verify(active(target))
     was_running = lifecycle.running()
@@ -321,5 +324,8 @@ def switch(target, key, previous, *, current=None, launcher=None):
         if slots() != [key, previous]:
             raise ValueError('Не удалось восстановить выбор версии. Проверь tgai status.') from error
         if was_running and not lifecycle.running() and lifecycle.unlocked(LOCK):
+            # The original checkout could have changed during startup. A fresh
+            # v0.1.0 installation may have no receipt until its first update.
+            verify(current, expected=current_identity)
             start_checked(current)
         raise ValueError('Переключение не выполнено. Проверь tgai status.') from error

@@ -64,9 +64,10 @@ class LauncherUpdate:
                     raise ValueError('tgai не исполняемый')
                 return
             backup = backup_for(dest)
-        out = tempfile.NamedTemporaryFile(dir=dest.parent, delete=False)
+        temporary = None
         try:
-            with out:
+            with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as out:
+                temporary = Path(out.name)
                 out.write(data)
                 out.flush()
                 os.fchmod(out.fileno(), 0o700)
@@ -78,13 +79,14 @@ class LauncherUpdate:
                 else:
                     os.link(dest, backup)
             try:
-                os.replace(out.name, dest)
+                os.replace(temporary, dest)
             except (OSError, KeyboardInterrupt):
                 if backup is not None and not self.committed():
                     backup.unlink()
                 raise
         finally:
-            Path(out.name).unlink(missing_ok=True)
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
 
 
 def publish(cli, dest):
@@ -92,8 +94,11 @@ def publish(cli, dest):
 
 
 if __name__=='__main__':
-    import updater, launcher
     import fcntl
+
+    import launcher
+    import updater
+
     os.umask(0o077)
     cli=Path(__file__).resolve().parent
     dest=Path(os.environ['PREFIX'])/'bin/tgai'

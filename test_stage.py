@@ -45,7 +45,7 @@ def write_pair(base, version, sha, contents):
     (base/'telegram-mcp').mkdir()
     (cli/'VERSION').write_text(version)
     (cli/'release.json').write_text(json.dumps(
-        dict(schema=1, version=version, telegram_mcp=sha)))
+        {'schema': 1, 'version': version, 'telegram_mcp': sha}))
     for name, text in contents.items():
         (base/name).write_bytes(text.encode())
 

@@ -1,5 +1,6 @@
 """Exercise the old entry points and real selector in an isolated HOME."""
 import fcntl
+import hashlib
 import io
 import json
 import os
@@ -58,12 +59,18 @@ class MigrationTests(TestCase):
     def legacy(self):
         self.pair(self.source, '0.1.0')
         self.entry.symlink_to(self.source/'tgai')
+        digest = hashlib.sha256(self.entry.read_bytes()).hexdigest()
+        self.enterContext(mock.patch.object(migrate, 'ENTRY_HASHES', {digest}))
 
-    def stable(self):
+    def stable_slot(self):
         key = 'v0.1.1-old'
         cli = u.active(key)
         self.pair(cli, '0.1.1')
         u.activate(key, 'v0.1.0-older')
+        return cli
+
+    def stable(self):
+        cli = self.stable_slot()
         install_launcher.publish(self.source, self.entry)
         return cli
 
@@ -109,6 +116,75 @@ class MigrationTests(TestCase):
         self.assertEqual(u.slots(), [self.target, cli.parent.name])
         self.assertEqual(self.backup.readlink(), self.source/'tgai')
         self.assertFalse(self.entry.is_symlink())
+
+    def test_stable_slot_does_not_authorize_a_foreign_link_target(self):
+        self.stable()
+        self.entry.unlink()
+        self.entry.symlink_to(self.source/'tgai')
+        self.source.mkdir(parents=True)
+        foreign = self.source/'tgai'
+        foreign.write_text('#!/bin/sh\nexit 42\n')
+        foreign.chmod(0o700)
+        before = u.STATE.read_bytes()
+        for check in (True, False):
+            with self.subTest(check=check), self.assertRaises(ValueError):
+                migrate.migrate(self.source, self.entry, check=check)
+        self.assertEqual(self.entry.readlink(), foreign)
+        self.assertEqual(foreign.read_text(), '#!/bin/sh\nexit 42\n')
+        self.assertFalse(os.path.lexists(self.backup))
+        self.assertEqual(u.STATE.read_bytes(), before)
+        self.answer.assert_not_called()
+        self.stage.assert_not_called()
+        self.running.assert_not_called()
+
+    def test_missing_source_does_not_authorize_an_indirect_dangling_link(self):
+        self.stable()
+        self.entry.unlink()
+        alias = self.home/'foreign'
+        alias.symlink_to(self.source/'tgai')
+        self.entry.symlink_to(alias)
+        with self.assertRaises(ValueError):
+            migrate.migrate(self.source, self.entry, check=True)
+        self.assertEqual(self.entry.readlink(), alias)
+        self.assertFalse(os.path.lexists(self.backup))
+        self.stage.assert_not_called()
+
+    def test_link_target_replaced_during_start_restores_previous_slot(self):
+        self.legacy()
+        cli = self.stable_slot()
+        before = u.STATE.read_bytes()
+        self.running.side_effect = [True, True, False]
+
+        def change_on_start(*args):
+            if not args:
+                (self.source/'tgai').write_text('foreign')
+
+        self.start.side_effect = change_on_start
+        with self.assertRaisesRegex(ValueError, 'Переключение'):
+            migrate.migrate(self.source, self.entry)
+        self.assertEqual(u.STATE.read_bytes(), before)
+        self.assertEqual(self.entry.readlink(), self.source/'tgai')
+        self.assertEqual(self.entry.read_text(), 'foreign')
+        self.assertFalse(os.path.lexists(self.backup))
+        self.assertEqual(self.start.call_args_list, [mock.call(), mock.call(cli)])
+
+    def test_recovery_does_not_execute_a_changed_original_pair(self):
+        self.legacy()
+        self.running.side_effect = [True, True, False]
+
+        def change_on_start(*args):
+            if not args:
+                (self.source/'tgai').write_text('foreign')
+                self.identities[self.source] = ['0.1.0', 'b'*40, 'a'*40]
+
+        self.start.side_effect = change_on_start
+        with self.assertRaises(ValueError):
+            migrate.migrate(self.source, self.entry)
+        self.start.assert_called_once_with()
+        self.assertFalse(u.STATE.exists())
+        self.assertEqual(self.entry.read_text(), 'foreign')
+        self.assertTrue(self.entry.is_symlink())
+        self.assertFalse(os.path.lexists(self.backup))
 
     def test_legacy_rollback_requires_source_receipt_and_restores_selector_on_failure(self):
         self.legacy()
@@ -174,9 +250,9 @@ class MigrationTests(TestCase):
                 raise OSError('write failed')
             replace(src, dest)
 
-        with mock.patch('os.replace', side_effect=fail_entry):
-            with self.assertRaisesRegex(ValueError, 'Переключение'):
-                migrate.migrate(self.source, self.entry)
+        with mock.patch('os.replace', side_effect=fail_entry), \
+                self.assertRaisesRegex(ValueError, 'Переключение'):
+            migrate.migrate(self.source, self.entry)
         self.assertFalse(u.STATE.exists())
         self.assertEqual(list(self.entry.parent.glob('tgai*')), [self.entry])
         self.assertEqual(self.entry.resolve(), self.source/'tgai')
@@ -194,9 +270,9 @@ class MigrationTests(TestCase):
                 raise KeyboardInterrupt
             replace(src, dest)
 
-        with mock.patch('os.replace', side_effect=interrupt):
-            with self.assertRaisesRegex(ValueError, 'Переключение'):
-                migrate.migrate(self.source, self.entry)
+        with mock.patch('os.replace', side_effect=interrupt), \
+                self.assertRaisesRegex(ValueError, 'Переключение'):
+            migrate.migrate(self.source, self.entry)
         self.assertFalse(u.STATE.exists())
         self.assertTrue(self.entry.is_symlink())
         self.target = 'v0.1.2-retry'
@@ -278,9 +354,9 @@ class MigrationTests(TestCase):
             if dest == u.STATE and u.slots()[0] == self.target:
                 raise KeyboardInterrupt
 
-        with mock.patch('os.replace', side_effect=interrupt):
-            with self.assertRaisesRegex(ValueError, 'Переключение'):
-                migrate.migrate(self.source, self.entry)
+        with mock.patch('os.replace', side_effect=interrupt), \
+                self.assertRaisesRegex(ValueError, 'Переключение'):
+            migrate.migrate(self.source, self.entry)
         self.assertEqual(u.slots(), original)
         self.assertEqual(launcher.selected(u.STORE), cli/'tgai')
         self.start.assert_called_once_with(cli)
@@ -390,9 +466,9 @@ class MigrationTests(TestCase):
         cli = self.stable()
         before = u.slots()
         self.running.side_effect = [True, True, False]
-        with mock.patch.object(install_launcher.LauncherUpdate, 'publish', side_effect=OSError('read only')):
-            with self.assertRaisesRegex(ValueError, 'Переключение'):
-                migrate.migrate(self.source, self.entry)
+        with mock.patch.object(install_launcher.LauncherUpdate, 'publish', side_effect=OSError('read only')), \
+                self.assertRaisesRegex(ValueError, 'Переключение'):
+            migrate.migrate(self.source, self.entry)
         self.assertEqual(u.slots(), before)
         self.assertEqual(self.stop.call_count, 2)
         self.assertEqual(self.start.call_args_list, [mock.call(), mock.call(cli)])

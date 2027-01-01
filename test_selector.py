@@ -1,7 +1,8 @@
+import shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase, mock
-import shutil
+
 import install_launcher as il
 import updater
 
@@ -56,10 +57,10 @@ class SelectorTests(TestCase):
             root=Path(tmp);store=root/'store';slot=store/'v0.1.1-test'
             cli=slot/'tg-aitool';cli.mkdir(parents=True);(cli/'tgai').touch()
             state=store/'slots.json';state.write_text('[null,null]')
-            with mock.patch.object(launcher,'SOURCE',str(root)):
-                with self.assertRaises(ValueError):launcher.selected(store)
+            with mock.patch.object(launcher,'SOURCE',str(root)), self.assertRaises(ValueError):
+                launcher.selected(store)
             state.write_text('["v0.1.1-test",null]')
             (slot/'telegram-mcp').symlink_to(root)
             with self.assertRaises(ValueError):launcher.selected(store)
-            with mock.patch.object(updater,'STORE',store):
-                with self.assertRaisesRegex(ValueError,'Ссылка'):updater.verify(cli)
+            with mock.patch.object(updater,'STORE',store), self.assertRaisesRegex(ValueError,'Ссылка'):
+                updater.verify(cli)

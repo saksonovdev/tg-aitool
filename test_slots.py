@@ -1,7 +1,8 @@
 import json
-from pathlib import Path
 import tempfile
+from pathlib import Path
 from unittest import TestCase, mock
+
 import updater as u
 
 
@@ -24,8 +25,8 @@ class SlotTests(TestCase):
         self.enterContext(mock.patch.object(u,'verify'))
         self.enterContext(mock.patch.object(u.lifecycle,'running',return_value=False))
         self.enterContext(mock.patch.object(u,'LOCK',self.store.parent/'lock'))
-        with mock.patch.object(u,'checkout',side_effect=OSError('offline')):
-            with self.assertRaises(OSError):u.command(['update'])
+        with mock.patch.object(u,'checkout',side_effect=OSError('offline')), self.assertRaises(OSError):
+            u.command(['update'])
         self.assertEqual(u.slots(),[None,None])
         with mock.patch.object(u,'stage',return_value='v0.2.0-test'):
             u.command(['update'])
@@ -40,21 +41,21 @@ class SlotTests(TestCase):
     def test_refuse_changed_cli_on_verify(self):
         u.activate('v0.2.0-test',None)
         (self.store/'source.json').write_text(json.dumps(['0.1.0','old','server']))
-        with mock.patch.object(u,'identity',return_value=['0.1.0','new','server']):
-            with self.assertRaises(ValueError):u.verify(u.ROOT)
+        with mock.patch.object(u,'identity',return_value=['0.1.0','new','server']), self.assertRaises(ValueError):
+            u.verify(u.ROOT)
         self.assertEqual(u.slots(),['v0.2.0-test',None])
 
     def test_build_environment(self):
         redirects = ('PIP_TARGET', 'PIP_PREFIX', 'PYTHONPATH', 'GIT_DIR',
                      'GIT_COMMON_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE')
-        with mock.patch.dict(u.os.environ, dict.fromkeys(redirects, 'bad')):
-            with mock.patch.object(u.sp,'run') as proc:
-                u.run(self.store,'pip')
-                env=proc.call_args.kwargs['env']
-                self.assertEqual(env['PIP_CONFIG_FILE'],u.os.devnull)
-                self.assertEqual(env['GIT_OPTIONAL_LOCKS'], '0')
-                for key in redirects:
-                    self.assertNotIn(key,env)
+        with mock.patch.dict(u.os.environ, dict.fromkeys(redirects, 'bad')), \
+                mock.patch.object(u.sp,'run') as proc:
+            u.run(self.store,'pip')
+            env=proc.call_args.kwargs['env']
+            self.assertEqual(env['PIP_CONFIG_FILE'],u.os.devnull)
+            self.assertEqual(env['GIT_OPTIONAL_LOCKS'], '0')
+            for key in redirects:
+                self.assertNotIn(key,env)
 
     def test_service_recovery(self):
         self.enterContext(mock.patch.object(u,'LOCK',self.store.parent/'lock'))

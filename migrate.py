@@ -1,6 +1,7 @@
 """One-time transition from the original TG_AITool releases to v0.1.2."""
 import argparse
 import fcntl
+import hashlib
 import json
 import os
 import subprocess
@@ -20,16 +21,48 @@ COMMITS = {
 }
 TARGET = '0.1.2'
 
+# SHA-256 of `git show <tag>:tgai`. A stable slot verifies the active pair,
+# but says nothing about the program behind a leftover v0.1.0 symlink.
+ENTRY_HASHES = {
+    '5bc7bdea08eebfdc00080bef97d58fbf45e2262c7d0a51b90fa35f52c2815aa9',  # v0.1.0
+    '028da1ce39c34a171e8ddc7cb853363f175eb9834d0db4f20721a90a6749fa2f',  # v0.1.1, v0.1.2
+}
 
-def installation(source, entry):
+
+def check_entry(source, entry):
     if not install_launcher.owned(source, entry):
         raise ValueError('Проверь исходный каталог и владельца команды tgai')
-    if not entry.is_symlink() and not os.access(entry, os.X_OK):
+    if entry.is_symlink():
+        target = source / 'tgai'
+        if entry.readlink() != target:
+            raise ValueError('Ожидается прямая ссылка установщика tgai')
+        try:
+            source.stat()
+        except FileNotFoundError:
+            # Only a verified active slot can work without the original checkout.
+            if not updater.slots()[0]:
+                raise ValueError('Исходный каталог tgai отсутствует') from None
+        else:
+            if (target.is_symlink() or not target.is_file() or target.stat().st_size > 65536
+                    or hashlib.sha256(target.read_bytes()).hexdigest() not in ENTRY_HASHES):
+                raise ValueError('Ссылка tgai ведёт на неизвестную команду')
+    elif not os.access(entry, os.X_OK):
         raise ValueError('Команда tgai не исполняется')
     legacy = entry.is_symlink() or entry.read_bytes() != install_launcher.payload(source)
     if legacy:
         install_launcher.backup_for(entry)
+    return legacy
 
+
+class MigrationLauncher(install_launcher.LauncherUpdate):
+    def publish(self):
+        # Starting and probing the new service can take several seconds.
+        check_entry(self.cli, self.dest)
+        super().publish()
+
+
+def installation(source, entry):
+    legacy = check_entry(source, entry)
     key, previous = updater.slots()
     cli = launcher.selected(updater.STORE).parent if key else source
     if key and cli != updater.active(key):
@@ -81,16 +114,17 @@ def migrate(source, entry, *, check=False):
         if installation(source, entry) != plan:
             raise ValueError('Установка изменилась. Повтори проверку.')
         updater.verify(cli, expected=identity)
+        command = MigrationLauncher(source, entry)
         if identity[0] == TARGET:
             # Resume if the selector was committed before a legacy launcher
             # could be replaced.
-            install_launcher.publish(source, entry)
+            command.publish()
         else:
             target = updater.stage('v' + TARGET, cli, expected_commit=COMMITS[TARGET])
             if installation(source, entry) != plan:
                 raise ValueError('Установка изменилась. Переключение отменено.')
-            updater.switch(target, key, previous, current=cli,
-                           launcher=install_launcher.LauncherUpdate(source, entry))
+            updater.switch(target, key, previous, current=cli, current_identity=identity,
+                           launcher=command)
     print('Готово. Проверь tgai version --verbose и tgai status.')
 
 
