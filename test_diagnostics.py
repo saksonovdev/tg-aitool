@@ -3,6 +3,7 @@ import io
 import os
 import subprocess
 import tempfile
+import threading
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -72,6 +73,21 @@ class DoctorTests(unittest.TestCase):
     def test_http_timeout(self):
         self.http.side_effect = TimeoutError(SECRET)
         self.check_doctor(False)
+
+
+class AnonymousProbe(unittest.TestCase):
+    def test_partial_headers_cannot_prolong_the_read(self):
+        closed = threading.Event()
+        with patch.object(diagnostics.http.client, 'HTTPConnection') as connect:
+            connection = connect.return_value
+            connection.sock.shutdown.side_effect = lambda how: closed.set()
+            connection.getresponse.side_effect = lambda: closed.wait(2) and connection
+            with self.assertRaises(TimeoutError):
+                diagnostics.http_status(timeout=.05)
+            self.assertTrue(closed.is_set())
+            connection.request.assert_called_once_with(
+                'POST', '/mcp', '{}', {'Content-Type': 'application/json'})
+            connection.close.assert_called_once_with()
 
 
 class RevisionIsolation(unittest.TestCase):

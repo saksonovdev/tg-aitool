@@ -19,6 +19,7 @@ if cmd in ('help','-h','--help'):
   Сервис    start · status · stop
   Система   version [--verbose] · update [--check] · doctor
 Сессия tmux: tgai status · проверка MCP: tgai doctor
+tgai start ждёт процесс MCP и ответ HTTP 401 без токена
 Перед изменением прав останови MCP: tgai stop
 Исправить config.json: tgai config
 Новый аккаунт или переход со старого формата: tgai permissions, затем обнови токен в клиентах.""")
@@ -137,15 +138,19 @@ elif cmd in ('start','_run'):
     except ConfigError as exc:
         sys.exit(str(exc))
     if cmd=='start':
+        import diagnostics
         guard.close()  # _run takes the lock and reads the configuration again.
         try:
+            diagnostics.check_port()
             command = shlex.join([sys.executable, str(P/'tgai'), '_run'])
             if lifecycle.tmux('new-session', '-d', '-s', 'tgai', command).returncode:
                 sys.exit('Не удалось создать сессию tmux. Проверь tgai status.')
-            lifecycle.wait_for_server(U/'.venv/bin/telegram-mcp', D/'lock')
+            diagnostics.wait_ready(U/'.venv/bin/telegram-mcp', D/'lock')
+        except diagnostics.StartupError as exc:
+            sys.exit(str(exc))
         except (OSError, sp.SubprocessError, ValueError):
             sys.exit('Не удалось проверить запуск MCP. Проверь tgai doctor.')
-        print('Проверь tgai doctor · http://127.0.0.1:8765/mcp');sys.exit()
+        print('MCP запущен · http://127.0.0.1:8765/mcp · HTTP 401 без токена');sys.exit()
     os.chdir(D)
     try:
         cfg=json.loads(A.read_text())
