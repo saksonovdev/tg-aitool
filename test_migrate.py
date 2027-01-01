@@ -49,7 +49,9 @@ class MigrationTests(TestCase):
             directory = folder/'.venv/bin'
             directory.mkdir(parents=True)
             (directory/'python').touch(mode=0o700)
-        (cli.parent/'telegram-mcp/.venv/bin/telegram-mcp').touch(mode=0o700)
+        server = cli.parent/'telegram-mcp/.venv/bin/telegram-mcp'
+        server.write_text(f'#!{server.parent}/python\n')
+        server.chmod(0o700)
         (cli/'tgai').write_text(f'print({version!r})')
         (cli/'tgai').chmod(0o700)
         self.identities[cli] = [version, migrate.COMMITS[version], 'a'*40]
@@ -228,6 +230,56 @@ class MigrationTests(TestCase):
         self.start.assert_called_once_with()
         self.assertFalse(u.STATE.exists())
         self.assertEqual(venv.readlink(), other)
+        self.assertEqual(self.entry.readlink(), self.source/'tgai')
+
+    def test_check_refuses_an_entry_point_copied_from_another_installation(self):
+        self.legacy()
+        other = u.active('v0.1.0-copy')
+        self.pair(other, '0.1.0')
+        entry = Path('telegram-mcp/.venv/bin/telegram-mcp')
+        (self.source.parent/entry).write_bytes((other.parent/entry).read_bytes())
+        with self.assertRaisesRegex(ValueError, 'путь Python'):
+            migrate.migrate(self.source, self.entry, check=True)
+        self.answer.assert_not_called()
+        self.stage.assert_not_called()
+        self.running.assert_not_called()
+        u.run.assert_not_called()
+
+    def test_candidate_using_the_old_interpreter_cannot_stop_the_service(self):
+        self.legacy()
+        self.running.return_value = True
+
+        def copy_command(*args, **kwargs):
+            key = self.prepare(*args, **kwargs)
+            entry = Path('telegram-mcp/.venv/bin/telegram-mcp')
+            (u.active(key).parent/entry).write_bytes((self.source.parent/entry).read_bytes())
+            return key
+
+        self.stage.side_effect = copy_command
+        with self.assertRaisesRegex(ValueError, 'путь Python'):
+            migrate.migrate(self.source, self.entry)
+        self.stop.assert_not_called()
+        self.start.assert_not_called()
+        self.assertFalse(u.STATE.exists())
+
+    def test_recovery_never_starts_an_entry_point_using_another_python(self):
+        self.legacy()
+        self.running.side_effect = [True, False, False]
+
+        def break_start(*args):
+            if not args:
+                entry = Path('telegram-mcp/.venv/bin/telegram-mcp')
+                new_command = u.active(self.target).parent/entry
+                (self.source.parent/entry).write_bytes(new_command.read_bytes())
+                u.run.reset_mock()
+                raise ValueError('startup failed')
+
+        self.start.side_effect = break_start
+        with self.assertRaisesRegex(ValueError, 'путь Python'):
+            migrate.migrate(self.source, self.entry)
+        u.run.assert_not_called()
+        self.start.assert_called_once_with()
+        self.assertFalse(u.STATE.exists())
         self.assertEqual(self.entry.readlink(), self.source/'tgai')
 
     def test_legacy_rollback_requires_source_receipt_and_restores_selector_on_failure(self):

@@ -2,18 +2,19 @@
 import fcntl
 import hashlib
 import os
-from pathlib import Path
 import shutil
 import subprocess as sp
 import sys
 import tarfile
 import tempfile
 import tomllib
-from urllib.request import urlopen
 import venv
+from pathlib import Path
+from urllib.request import urlopen
 
-from updater import pair
 from install_launcher import owned, publish
+from updater import check_mcp_entry as check_entry
+from updater import executable, pair
 
 
 def preflight(cli, server, launcher, sha):
@@ -58,22 +59,6 @@ def core(lock, py, version, directory):
     run('maturin','build','--release','--compatibility','off','-i',py,'-o',directory,cwd=directory/f'pydantic_core-{version}')
     wheel,=directory.glob('pydantic_core-*.whl')
     return wheel
-
-
-def executable(path):
-    if path.is_symlink() or not path.is_file() or not os.access(path, os.X_OK):
-        raise ValueError(f'Нет исполняемого файла {path}')
-
-
-def check_entry(path):
-    entry=path/'.venv/bin/telegram-mcp'
-    executable(entry)
-    py=entry.parent/'python'
-    if not py.is_file() or not os.access(py, os.X_OK):
-        raise ValueError('Интерпретатор MCP недоступен')
-    with entry.open('rb') as f:
-        if f.readline(512).rstrip(b'\n') != b'#!'+os.fsencode(py):
-            raise ValueError('Неверный путь Python в точке входа MCP. Проверь .venv и длину пути.')
 
 
 def check(path, server):

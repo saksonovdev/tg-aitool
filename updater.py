@@ -157,6 +157,29 @@ def record(cli):
     return STORE/(cli.parent.name+'.json' if cli.parent.parent==STORE else 'source.json')
 
 
+def executable(path):
+    if path.is_symlink() or not path.is_file() or not os.access(path, os.X_OK):
+        raise ValueError(f'Нет исполняемого файла {path}')
+
+
+def check_python(folder):
+    python = folder / '.venv/bin/python'
+    if not python.is_file() or not os.access(python, os.X_OK):
+        raise ValueError('Окружение Python недоступно')
+    return python
+
+
+def check_mcp_entry(folder):
+    """A copied console script can still point at the Python of another venv."""
+    python = check_python(folder)
+    entry = python.parent / 'telegram-mcp'
+    executable(entry)
+    # Compare paths literally: different environments can share one interpreter binary.
+    with entry.open('rb') as script:
+        if script.readline(512).rstrip(b'\n') != b'#!' + os.fsencode(python):
+            raise ValueError('Неверный путь Python в точке входа MCP. Проверь .venv и длину пути.')
+
+
 def check_components(cli):
     """Check both source and slot paths before invoking either environment."""
     server = cli.parent / 'telegram-mcp'
@@ -164,13 +187,9 @@ def check_components(cli):
         if (folder.resolve() != folder or (folder / '.venv').is_symlink()
                 or (folder / '.venv/bin').is_symlink()):
             raise ValueError('Ссылка вместо компонента установки')
-    for entry in (cli / 'tgai', server / '.venv/bin/telegram-mcp'):
-        if entry.is_symlink() or not entry.is_file() or not os.access(entry, os.X_OK):
-            raise ValueError(f'Недоступна команда {entry.name}')
-    for folder in (cli, server):
-        python = folder / '.venv/bin/python'
-        if not python.is_file() or not os.access(python, os.X_OK):
-            raise ValueError('Окружение Python недоступно')
+    executable(cli / 'tgai')
+    check_python(cli)
+    check_mcp_entry(server)
 
 
 def verify(cli, *, expected=None):
