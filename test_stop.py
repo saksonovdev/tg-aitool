@@ -19,8 +19,8 @@ class StopTest(unittest.TestCase):
             self.env.pop(k,None)
         self.app=self.root/'tg-aitool'
         self.app.mkdir()
-        for name in ('tgai','lifecycle.py'):
-            if Path(name).exists(): shutil.copy(name,self.app)
+        for name in ('tgai','lifecycle.py','access.py'):
+            shutil.copy(name,self.app)
         self.bin=self.root/'telegram-mcp/.venv/bin'
         self.bin.mkdir(parents=True)
         (self.bin/'python').symlink_to(sys.executable)

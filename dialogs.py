@@ -3,7 +3,7 @@ import json, logging, sys, unicodedata
 from pathlib import Path
 from telethon.sync import TelegramClient
 from telethon import functions, types, utils
-from access import save_config, snapshot
+from access import ConfigError, load_config, save_config
 
 BASE = Path.home() / '.config/tg-aitool'
 CONFIG = BASE / 'config.json'
@@ -48,16 +48,10 @@ def in_folder(f,d,me):
     return bool(getattr(f,key,False))
 
 
-def permissions(rows,folders,dates):
-    original = snapshot(CONFIG)
-    cfg = json.loads(original.data) if original is not None else {}
-    ids = cfg.get('allowed_chat_ids', [])
-    if not isinstance(ids, list) or not all(type(i) is int and i not in (0, 777000) for i in ids):
-        sys.exit('Некорректный список: проверь tgai config')
-    w=cfg.get('write_chat_ids',[])
-    if not isinstance(w,list) or not all(type(i) is int and i not in (0,777000) for i in w):
-        sys.exit('Проверь write_chat_ids')
-    old = set(ids)
+def permissions(rows, folders, dates, settings=None):
+    original, cfg = load_config(CONFIG) if settings is None else settings
+    old = set(cfg.get('allowed_chat_ids', []))
+    w = cfg.get('write_chat_ids', [])
     rows = dict(rows)
     for i in old | set(w):
         rows.setdefault(i, 'Нет в списке диалогов')
@@ -80,6 +74,7 @@ def permissions(rows,folders,dates):
 def main(cmd):
     if cmd != 'me' and not (sys.stdin.isatty() and sys.stdout.isatty()):
         sys.exit('Открой команду в интерактивном Termux')
+    settings = load_config(CONFIG) if cmd == 'permissions' else None
     data = json.loads((BASE/'auth.json').read_text())
     c = TelegramClient(str(BASE/'aitool.session'),data['api_id'],data['api_hash'],device_model='aitool · Termux',receive_updates=False,connection_retries=1,flood_sleep_threshold=0)
     c.session.save_entities = False
@@ -113,7 +108,7 @@ def main(cmd):
             rows[d.id] = label+' · '+display_name(d)
     finally:
         c.disconnect()
-    if cmd=='permissions': permissions(rows,folders,dates)
+    if cmd=='permissions': permissions(rows,folders,dates,settings)
     else:
         for i,name in rows.items(): print(i,name)
 
@@ -122,4 +117,5 @@ if __name__=='__main__':
     logging.disable(logging.CRITICAL)
     try: main(sys.argv[1])
     except (KeyboardInterrupt,EOFError): print('Отменено')
+    except ConfigError as exc: sys.exit(str(exc))
     except Exception as e: sys.exit('Ошибка: '+type(e).__name__)
