@@ -290,7 +290,8 @@ def command(args):
 
 def start_checked(cli=None):
     cli = cli or active(slots()[0])
-    sp.run([sys.executable,str(cli/'tgai'),'start'],check=True,timeout=20)
+    # Allow for the account check in both start and the detached _run.
+    sp.run([sys.executable,str(cli/'tgai'),'start'],check=True,timeout=40)
     deadline=time.monotonic()+15
     while time.monotonic()<deadline and lifecycle.running():
         c=http.client.HTTPConnection('127.0.0.1',8765,timeout=1)

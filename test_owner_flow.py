@@ -42,6 +42,12 @@ class TelegramClient:
     def get_me(self):
         owner = json.loads(self.path.read_text())
         if owner == 'offline': raise OSError('PRIVATE')
+        home = Path.home()
+        if (home/'delay_second').exists() and (home/'checked').exists():
+            import time
+            time.sleep(3)
+            (home/'refused').touch()
+            raise OSError('PRIVATE')
         if (self.path.parent/'swap').exists():
             (self.path.parent/'swap').replace(self.path)
         if (self.path.parent/'revoke').exists():

@@ -75,6 +75,15 @@ class StopTest(unittest.TestCase):
         self.assertEqual(self.cli('stop').returncode,0)
         self.call('tmux','has-session','-t','=other',check=True)
 
+    def test_delayed_second_owner_check_refused(self):
+        (self.root/'delay_second').touch()
+        result = self.cli('start')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertTrue((self.root/'refused').exists())
+        self.assertNotIn('http://', result.stdout)
+        self.assertNotRegex(result.stderr, 'PRIVATE|Traceback')
+        self.call('tmux','has-session','-t','=other',check=True)
+
     def test_unrelated_and_ambiguous(self):
         self.call('tmux','new-session','-d','-s','tgai','sleep 60',check=True)
         for _ in range(2):

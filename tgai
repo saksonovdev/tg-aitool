@@ -1,5 +1,5 @@
 #!/data/data/com.termux/files/usr/bin/python
-import os,sys,subprocess as sp,json,fcntl,time,shlex
+import os,sys,subprocess as sp,json,fcntl,shlex
 from pathlib import Path
 os.umask(0o077)
 D=Path.home()/'.config/tg-aitool'; D.mkdir(mode=0o700,parents=True,exist_ok=True)
@@ -131,10 +131,15 @@ elif cmd in ('start','_run'):
     except ConfigError as exc:
         sys.exit(str(exc))
     if cmd=='start':
+        import lifecycle
         guard.close()  # _run takes the lock and reads the configuration again.
-        sp.run(['tmux','new-session','-d','-s','tgai',shlex.join([sys.executable,str(P/'tgai'),'_run'])],check=True)
-        time.sleep(2)
-        if not busy():sys.exit('Не удалось запустить MCP')
+        try:
+            command = shlex.join([sys.executable, str(P/'tgai'), '_run'])
+            if lifecycle.tmux('new-session', '-d', '-s', 'tgai', command).returncode:
+                sys.exit('Не удалось создать сессию tmux. Проверь tgai status.')
+            lifecycle.wait_for_server(U/'.venv/bin/telegram-mcp', D/'lock')
+        except (OSError, sp.SubprocessError, ValueError):
+            sys.exit('Не удалось проверить запуск MCP. Проверь tgai doctor.')
         print('Проверь tgai doctor · http://127.0.0.1:8765/mcp');sys.exit()
     os.chdir(D)
     try:
