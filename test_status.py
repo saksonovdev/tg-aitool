@@ -9,6 +9,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+
+import lifecycle
 
 
 FAKE = r"""#!/bin/sh
@@ -82,6 +85,13 @@ class Status(unittest.TestCase):
                 code, text = self.status("error", cmd)
                 self.assertNotEqual(code, 0)
                 self.assertIn("tmux", text)
+
+    def test_tmux_timeout_budget(self):
+        with patch.object(subprocess, 'run', side_effect=subprocess.TimeoutExpired('tmux', 2)) as run:
+            with self.assertRaisesRegex(SystemExit, 'не подтверждена'):
+                lifecycle.running()
+        run.assert_called_once()
+        self.assertEqual(run.call_args.kwargs['timeout'], 2)
 
 
 if __name__ == "__main__":
