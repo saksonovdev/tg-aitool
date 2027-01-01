@@ -26,4 +26,4 @@
 
 ## Архивный Bridge
 
-В v0.1.1 и `main` точка входа закрыта [PR #12](https://github.com/saksonovdev/tg-aitool/pull/12). [Старый контракт](https://github.com/saksonovdev/tg-aitool/blob/v0.1.0/docs/contracts.md), `tg_read`, `tg_propose` и лимит 4000 символов относятся к нему. Тесты [преобразования](../test_content.py) и [локального Bridge](../test_bridge_local.py) сохраняют исторические примеры. Для новых серверных функций см. [ADR-0001](decisions/0001-mcp-server.md).
+В v0.1.1 и новее точка входа закрыта [PR #12](https://github.com/saksonovdev/tg-aitool/pull/12). [Старый контракт](https://github.com/saksonovdev/tg-aitool/blob/v0.1.0/docs/contracts.md), `tg_read`, `tg_propose` и лимит 4000 символов относятся к нему. Тесты [преобразования](../test_content.py) и [локального Bridge](../test_bridge_local.py) сохраняют исторические примеры. Для новых серверных функций см. [ADR-0001](decisions/0001-mcp-server.md).
