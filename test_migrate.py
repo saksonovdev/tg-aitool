@@ -204,6 +204,43 @@ class MigrationTests(TestCase):
         self.assertEqual(self.backup.readlink(), self.source/'tgai')
         self.assertEqual(u.slots(), [self.target, None])
 
+    def test_interrupt_after_launcher_replace_keeps_the_committed_pair(self):
+        self.legacy()
+        u.activate(None, 'v0.1.1-older')
+        u.record(self.source).write_text(json.dumps(self.identities[self.source]))
+        replace = os.replace
+
+        def interrupt(src, dest):
+            replace(src, dest)
+            if dest == self.entry:
+                raise KeyboardInterrupt
+
+        with mock.patch('os.replace', side_effect=interrupt):
+            migrate.migrate(self.source, self.entry)
+        self.assertEqual(u.slots(), [self.target, None])
+        self.assertEqual(launcher.selected(u.STORE), u.active(self.target)/'tgai')
+        self.assertEqual(self.entry.read_bytes(), install_launcher.payload(self.source))
+        self.assertEqual(self.backup.readlink(), self.source/'tgai')
+        migrate.migrate(self.source, self.entry, check=True)
+
+    def test_interrupt_after_selector_replace_restores_previous_service_and_pair(self):
+        cli = self.stable()
+        original = u.slots()
+        self.running.side_effect = [True, False, False]
+        replace = os.replace
+
+        def interrupt(src, dest):
+            replace(src, dest)
+            if dest == u.STATE and u.slots()[0] == self.target:
+                raise KeyboardInterrupt
+
+        with mock.patch('os.replace', side_effect=interrupt):
+            with self.assertRaisesRegex(ValueError, 'Переключение'):
+                migrate.migrate(self.source, self.entry)
+        self.assertEqual(u.slots(), original)
+        self.assertEqual(launcher.selected(u.STORE), cli/'tgai')
+        self.start.assert_called_once_with(cli)
+
     def test_foreign_backup_link_is_never_replaced(self):
         self.legacy()
         self.backup.symlink_to(self.home/'other')

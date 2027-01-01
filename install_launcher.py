@@ -52,6 +52,7 @@ def publish(cli,dest):
             out.flush()
             os.fchmod(out.fileno(), 0o700)
             os.fsync(out.fileno())
+            prepared = os.fstat(out.fileno())
         if backup is not None:
             if dest.is_symlink():
                 backup.symlink_to(os.readlink(dest))
@@ -59,7 +60,11 @@ def publish(cli,dest):
                 os.link(dest, backup)
         try:
             os.replace(out.name, dest)
-        except OSError:
+        except (OSError, KeyboardInterrupt):
+            # A signal after rename must not roll the selector back under
+            # a launcher that has already committed the new installation.
+            if os.path.lexists(dest) and os.path.samestat(prepared, dest.lstat()):
+                return
             if backup is not None:
                 backup.unlink()
             raise

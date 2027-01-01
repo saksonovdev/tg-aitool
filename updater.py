@@ -113,10 +113,15 @@ def slots():
 
 def activate(current,previous):
     STORE.mkdir(parents=True,exist_ok=True,mode=0o700)
-    with tempfile.NamedTemporaryFile('w',dir=STORE,delete=False) as out:
-        json.dump([current,previous],out)
-        out.flush();os.fsync(out.fileno())
-    os.replace(out.name,STATE)
+    out = tempfile.NamedTemporaryFile('w', dir=STORE, delete=False)
+    try:
+        with out:
+            json.dump([current, previous], out)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(out.name, STATE)
+    finally:
+        Path(out.name).unlink(missing_ok=True)
 
 
 def active(key):
@@ -276,12 +281,10 @@ def switch(target, key, previous, *, current=None, finalize=None):
     was_running=lifecycle.running()
     if was_running:
         lifecycle.stop(current.parent/'telegram-mcp/.venv/bin/telegram-mcp',LOCK)
-    changed=False
     try:
         with LOCK.open('a') as guard:
             fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
             activate(target,key)
-            changed=True
             if not was_running and finalize is not None:
                 finalize()
         if was_running:
@@ -289,6 +292,12 @@ def switch(target, key, previous, *, current=None, finalize=None):
             if finalize is not None:
                 finalize()
     except (Exception,SystemExit,KeyboardInterrupt) as error:
+        # A signal can arrive after rename(2) and before activate returns.
+        # Use the actual selector, never restart against an unknown choice.
+        choice = slots()
+        changed = choice == [target, key]
+        if not changed and choice != [key, previous]:
+            raise ValueError('Выбор версии изменился. Проверь tgai status и tmux вручную.') from error
         try:
             if changed and was_running and lifecycle.running():
                 lifecycle.stop(active(target).parent/'telegram-mcp/.venv/bin/telegram-mcp',LOCK)
@@ -302,6 +311,8 @@ def switch(target, key, previous, *, current=None, finalize=None):
                     STATE.unlink(missing_ok=True)  # restore the uninstalled state, not [null,null]
                 else:
                     activate(key,previous)
+        if slots() != [key, previous]:
+            raise ValueError('Не удалось восстановить выбор версии. Проверь tgai status.') from error
         if was_running and not lifecycle.running() and lifecycle.unlocked(LOCK):
             start_checked(current)
         raise ValueError('Переключение не выполнено. Проверь tgai status.') from error
