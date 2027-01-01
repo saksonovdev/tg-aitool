@@ -14,7 +14,7 @@ def lock():
     except BlockingIOError:sys.exit('Сессия занята')
     os.set_inheritable(f.fileno(),True);return f
 if cmd in ('help','-h','--help'):
-    print('tgai\n  Аккаунт   login · logout · auth [set] · me · sessions\n  Диалоги   chats · channels · groups · folders\n  Доступ    permissions · config · mcptoken [renew]\n  Сервис    start · status · stop\n  Система   version [--verbose] · update [--check] · doctor')
+    print('tgai\n  Аккаунт   login · logout · auth [set] · me · sessions\n  Диалоги   chats · channels · groups · folders\n  Доступ    permissions · config · mcptoken [renew]\n  Сервис    start · status · stop\n  Система   version [--verbose] · update [--check] · doctor\nПеред изменением прав останови MCP: tgai stop')
     sys.exit()
 if cmd in ('attach','rollback','bridge'):
     print('Команда удалена. См. tgai help',file=sys.stderr)
@@ -50,9 +50,27 @@ elif cmd=='stop':
     from lifecycle import stop
     stop(U/'.venv/bin/telegram-mcp',D/'lock')
 elif cmd=='config':
-    if not C.exists(): C.write_text('{"allowed_chat_ids": []}\n')
-    print(C); print('allowed_chat_ids: числовые ID чатов. Пустой список запрещает запуск MCP.')
-    if sys.stdin.isatty():os.execlp(os.getenv('EDITOR') or 'nano',os.getenv('EDITOR') or 'nano',str(C))
+    from lifecycle import running
+    try:
+        if running():
+            sys.exit('Сначала останови MCP: tgai stop')
+        with lock() as guard:
+            if not C.exists():
+                with C.open('x') as out:
+                    out.write('{"allowed_chat_ids": []}\n')
+            print(C)
+            print('allowed_chat_ids: числовые ID чатов. Пустой список запрещает запуск MCP.', flush=True)
+            if sys.stdin.isatty():
+                # The editor can outlive the CLI. Its helpers must not keep the lock
+                # once the CLI has observed the foreground editor exit.
+                try:
+                    sp.run([os.getenv('EDITOR') or 'nano', str(C)], check=True, pass_fds=(guard.fileno(),))
+                finally:
+                    fcntl.flock(guard, fcntl.LOCK_UN)
+    except (OSError, sp.SubprocessError) as exc:
+        sys.exit('Не удалось открыть настройки. Проверь tmux и редактор: ' + type(exc).__name__)
+    except KeyboardInterrupt:
+        sys.exit('Редактирование прервано.')
 elif cmd in ('mcptoken','token'):
     from account import token
     if sys.argv[2:] not in ([],['renew']):sys.exit('Использование: tgai mcptoken [renew]')
@@ -74,17 +92,16 @@ elif cmd in ('login','logout','auth','sessions'):
     os.execv(python,[python,str(P/'login.py'),*sys.argv[1:]])
 elif cmd in ('start','_run'):
     if not (A.is_file() and S.is_file()):sys.exit('Сначала tgai login')
+    if cmd=='start' and busy():sys.exit('Уже запущен')
+    guard=lock()
     ids=json.loads(C.read_text()).get('allowed_chat_ids') if C.exists() else []
     if not isinstance(ids,list) or not ids or not all(type(i)==int and i not in (0,777000) for i in ids):sys.exit('Запуск запрещён: добавь числовые ID в tgai config')
     if cmd=='start':
-        if busy():sys.exit('Уже запущен')
-        from lifecycle import unlocked
-        if not unlocked(D/"lock"):sys.exit("Сессия занята. Закрой меню tgai permissions или другую команду tgai.")
+        guard.close()  # _run takes the lock and reads the configuration again.
         sp.run(['tmux','new-session','-d','-s','tgai',shlex.join([sys.executable,str(P/'tgai'),'_run'])],check=True)
         time.sleep(2)
         if not busy():sys.exit('Не удалось запустить MCP')
         print('Проверь tgai doctor · http://127.0.0.1:8765/mcp');sys.exit()
-    guard=lock()
     if not T.exists():T.write_text(secrets.token_urlsafe(32))
     key=T.read_text().strip()
     if len(key)<32:sys.exit('Недопустимый токен')

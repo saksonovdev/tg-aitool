@@ -1,14 +1,15 @@
 """Stop only a verified tgai server, without killing a session or unrelated panes."""
 import fcntl
 import os
-import errno
+import re
 from pathlib import Path
 import subprocess as sp
 import time
 
 
 def tmux(*args):
-    return sp.run(['tmux', *args], text=True, capture_output=True, timeout=2, env=dict(os.environ, LC_MESSAGES="C"))
+    # tmux replaces tab separators in pane reports with '_' under plain LC_ALL=C.
+    return sp.run(['tmux', *args], text=True, capture_output=True, timeout=2, env=dict(os.environ, LC_ALL="C.UTF-8"))
 
 
 def running():
@@ -16,7 +17,11 @@ def running():
     if result.returncode==0:
         return 'tgai' in result.stdout.splitlines()
     error=(result.stderr or '').strip()
-    if error.startswith('no server running on ') or error.endswith(': '+os.strerror(errno.ENOENT)):
+    # Only the missing server/socket diagnostics establish that tmux is stopped.
+    if result.returncode == 1 and re.fullmatch(
+        r'no server running on .+|error connecting to .+(?: \(No such file or directory\)|: No such file or directory)',
+        error,
+    ):
         return False
     raise SystemExit('Не удалось проверить сессии tmux. Остановка не подтверждена.')
 
