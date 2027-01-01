@@ -157,18 +157,29 @@ def record(cli):
     return STORE/(cli.parent.name+'.json' if cli.parent.parent==STORE else 'source.json')
 
 
+def check_components(cli):
+    """Check both source and slot paths before invoking either environment."""
+    server = cli.parent / 'telegram-mcp'
+    for folder in (cli, server):
+        if (folder.resolve() != folder or (folder / '.venv').is_symlink()
+                or (folder / '.venv/bin').is_symlink()):
+            raise ValueError('Ссылка вместо компонента установки')
+    for entry in (cli / 'tgai', server / '.venv/bin/telegram-mcp'):
+        if entry.is_symlink() or not entry.is_file() or not os.access(entry, os.X_OK):
+            raise ValueError(f'Недоступна команда {entry.name}')
+    for folder in (cli, server):
+        python = folder / '.venv/bin/python'
+        if not python.is_file() or not os.access(python, os.X_OK):
+            raise ValueError('Окружение Python недоступно')
+
+
 def verify(cli, *, expected=None):
-    if cli.parent.parent == STORE:
-        for folder in (cli,cli.parent/'telegram-mcp'):
-            if folder.resolve()!=folder or (folder/'.venv').is_symlink():
-                raise ValueError('Ссылка вместо компонента стабильной пары')
+    check_components(cli)
     if expected is None:
         expected = json.loads(record(cli).read_text())
     if identity(cli) != expected:
         raise ValueError('Ревизия CLI или сервера изменилась')
     server=cli.parent/'telegram-mcp'
-    if not os.access(server/'.venv/bin/telegram-mcp',os.X_OK):
-        raise ValueError('Отсутствует исполняемый файл MCP')
     run(server,server/'.venv/bin/python','-I','-B','-c','from telegram_mcp.rich_format import render_rich; import telethon,mcp')
     run(cli,cli/'.venv/bin/python','-I','-B','-c','import textual,telethon')
 

@@ -55,10 +55,8 @@ def check_entry(source, entry):
 
 
 class MigrationLauncher(install_launcher.LauncherUpdate):
-    def publish(self):
-        # Starting and probing the new service can take several seconds.
+    def validate_entry(self):
         check_entry(self.cli, self.dest)
-        super().publish()
 
 
 def installation(source, entry):
@@ -72,15 +70,7 @@ def installation(source, entry):
     rolled_back = key is None and os.path.lexists(updater.STATE)
     if rolled_back and (not legacy or previous is None):
         raise ValueError('Нет активного слота')
-    if (cli / 'tgai').is_symlink() or not os.access(cli / 'tgai', os.X_OK):
-        raise ValueError('Недоступна выбранная команда tgai')
-    for folder in (cli, cli.parent / 'telegram-mcp'):
-        if folder.is_symlink() or (folder / '.venv').is_symlink():
-            raise ValueError('Ссылка вместо компонента установки')
-        if not os.access(folder / '.venv/bin/python', os.X_OK):
-            raise ValueError('Окружение Python недоступно')
-    if not os.access(cli.parent / 'telegram-mcp/.venv/bin/telegram-mcp', os.X_OK):
-        raise ValueError('Отсутствует исполняемый файл MCP')
+    updater.check_components(cli)
     identity = updater.identity(cli)
     version, commit, _ = identity
     if COMMITS.get(version) != commit or (rolled_back and version != '0.1.0'):

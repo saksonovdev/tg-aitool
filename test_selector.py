@@ -1,3 +1,4 @@
+import os
 import shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -38,6 +39,37 @@ class SelectorTests(TestCase):
             dest=Path(tmp)/'tgai';dest.write_text('other')
             with self.assertRaises(ValueError):il.publish(Path.cwd(),dest)
             self.assertEqual(dest.read_text(),'other')
+
+    def test_first_publication_cannot_replace_a_new_command(self):
+        with TemporaryDirectory() as tmp:
+            dest = Path(tmp)/'tgai'
+            with mock.patch('os.fsync', side_effect=lambda fd: dest.write_text('other')), \
+                    self.assertRaises((ValueError, FileExistsError)):
+                il.publish(Path.cwd(), dest)
+            self.assertEqual(dest.read_text(), 'other')
+            self.assertEqual(list(dest.parent.iterdir()), [dest])
+
+    def test_recheck_link_after_creating_the_backup(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cli = root/'cli'
+            cli.mkdir()
+            (cli/'tgai').touch()
+            dest = root/'tgai'
+            dest.symlink_to(cli/'tgai')
+            backup = root/'tgai.before-stable'
+            symlink = os.symlink
+
+            def replace_after_backup(source, path, *args, **kwargs):
+                symlink(source, path, *args, **kwargs)
+                if Path(path) == backup:
+                    dest.unlink()
+                    dest.write_text('other')
+
+            with mock.patch('os.symlink', side_effect=replace_after_backup), \
+                    self.assertRaises(ValueError):
+                il.publish(cli, dest)
+            self.assertEqual(dest.read_text(), 'other')
 
     def test_restart_uses_selected_cli(self):
         with mock.patch.object(updater,'slots',return_value=['v0.1.1-new',None]), mock.patch.object(updater.sp,'run',side_effect=RuntimeError) as run:

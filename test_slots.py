@@ -41,7 +41,9 @@ class SlotTests(TestCase):
     def test_refuse_changed_cli_on_verify(self):
         u.activate('v0.2.0-test',None)
         (self.store/'source.json').write_text(json.dumps(['0.1.0','old','server']))
-        with mock.patch.object(u,'identity',return_value=['0.1.0','new','server']), self.assertRaises(ValueError):
+        with mock.patch.object(u, 'check_components'), \
+                mock.patch.object(u, 'identity', return_value=['0.1.0', 'new', 'server']), \
+                self.assertRaisesRegex(ValueError, 'Ревизия CLI'):
             u.verify(u.ROOT)
         self.assertEqual(u.slots(),['v0.2.0-test',None])
 

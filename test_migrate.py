@@ -186,6 +186,50 @@ class MigrationTests(TestCase):
         self.assertTrue(self.entry.is_symlink())
         self.assertFalse(os.path.lexists(self.backup))
 
+    def test_foreign_command_appearing_during_launcher_write_is_preserved(self):
+        self.legacy()
+        self.stable_slot()
+        self.backup.symlink_to(self.entry.readlink())
+        original = u.STATE.read_bytes()
+        fsync = os.fsync
+
+        def change_during_write(fd):
+            fsync(fd)
+            if u.slots()[0] == self.target and self.entry.is_symlink():
+                self.entry.unlink()
+                self.entry.write_text('#!/bin/sh\nexit 42\n')
+                self.entry.chmod(0o700)
+
+        with mock.patch('os.fsync', side_effect=change_during_write), \
+                self.assertRaisesRegex(ValueError, 'Переключение'):
+            migrate.migrate(self.source, self.entry)
+        self.assertEqual(self.entry.read_text(), '#!/bin/sh\nexit 42\n')
+        self.assertEqual(self.backup.readlink(), self.source/'tgai')
+        self.assertEqual(u.STATE.read_bytes(), original)
+        self.start.assert_not_called()
+
+    def test_recovery_rejects_redirected_venv_before_invoking_python(self):
+        self.legacy()
+        self.running.side_effect = [True, True, False]
+        venv = self.source.parent/'telegram-mcp/.venv'
+        other = self.home/'foreign'
+
+        def break_start(*args):
+            if not args:
+                venv.rename(other)
+                venv.symlink_to(other, target_is_directory=True)
+                u.run.reset_mock()
+                raise ValueError('startup failed')
+
+        self.start.side_effect = break_start
+        with self.assertRaisesRegex(ValueError, 'Ссылка'):
+            migrate.migrate(self.source, self.entry)
+        u.run.assert_not_called()
+        self.start.assert_called_once_with()
+        self.assertFalse(u.STATE.exists())
+        self.assertEqual(venv.readlink(), other)
+        self.assertEqual(self.entry.readlink(), self.source/'tgai')
+
     def test_legacy_rollback_requires_source_receipt_and_restores_selector_on_failure(self):
         self.legacy()
         u.activate(None, 'v0.1.1-older')

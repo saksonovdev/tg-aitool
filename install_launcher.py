@@ -52,18 +52,24 @@ class LauncherUpdate:
         except FileNotFoundError:
             return False
 
+    def validate_entry(self):
+        if os.path.lexists(self.dest) and not owned(self.cli, self.dest):
+            raise ValueError('Чужая команда tgai')
+
+    def _require_unchanged(self, original):
+        self.validate_entry()
+        if not os.path.samestat(original, self.dest.lstat()):
+            raise ValueError('Команда tgai изменилась во время установки')
+
     def publish(self):
         data = payload(self.cli)
         dest = self.dest
-        backup = None
-        if os.path.lexists(dest):
-            if not owned(self.cli, dest):
-                raise ValueError('Чужая команда tgai')
-            if not dest.is_symlink() and dest.read_bytes() == data:
-                if not os.access(dest, os.X_OK):
-                    raise ValueError('tgai не исполняемый')
-                return
-            backup = backup_for(dest)
+        original = dest.lstat() if os.path.lexists(dest) else None
+        self.validate_entry()
+        if original is not None and not dest.is_symlink() and dest.read_bytes() == data:
+            if not os.access(dest, os.X_OK):
+                raise ValueError('tgai не исполняемый')
+            return
         temporary = None
         try:
             with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as out:
@@ -73,15 +79,26 @@ class LauncherUpdate:
                 os.fchmod(out.fileno(), 0o700)
                 os.fsync(out.fileno())
                 self._prepared = os.fstat(out.fileno())
+            if original is None:
+                # First installation must never replace a newly created command.
+                os.link(temporary, dest)
+                return
+            # The installer lock serializes our writers. Recheck external changes
+            # after slow I/O and after making (or reusing) the backup.
+            self._require_unchanged(original)
+            backup = backup_for(dest)
             if backup is not None:
                 if dest.is_symlink():
                     backup.symlink_to(os.readlink(dest))
                 else:
                     os.link(dest, backup)
+            if backup_for(dest) is not None:
+                raise ValueError('Резервная копия tgai исчезла во время установки')
+            self._require_unchanged(original)
             try:
                 os.replace(temporary, dest)
             except (OSError, KeyboardInterrupt):
-                if backup is not None and not self.committed():
+                if backup is not None and not self.committed() and backup_for(dest) is None:
                     backup.unlink()
                 raise
         finally:
