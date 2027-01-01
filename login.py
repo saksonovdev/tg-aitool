@@ -1,7 +1,8 @@
 import os,sys,getpass,warnings,logging
 from pathlib import Path
 from telethon.sync import TelegramClient, functions
-from account import credentials, session_actions
+from account import bound_token, credentials, session_actions, valid_owner
+from access import ConfigError, load_config
 from telethon.errors import SessionPasswordNeededError
 os.umask(0o077)
 warnings.simplefilter('error',getpass.GetPassWarning)
@@ -34,10 +35,17 @@ def main():
             sent=c.send_code_request(phone)
             try:c.sign_in(phone=phone,code=ask('Код Telegram: ').strip(),phone_code_hash=sent.phone_code_hash)
             except SessionPasswordNeededError:c.sign_in(password=ask('Пароль 2FA: '))
-        print('Вход выполнен. MCP пока не запущен.' if c.get_me() else 'Вход не подтверждён.')
+        owner = getattr(c.get_me(), 'id', None)
+        if not valid_owner(owner):
+            sys.exit('Вход не подтверждён.')
+        print('Вход выполнен. MCP пока не запущен.')
+        _, cfg = load_config(base/'config.json')
+        if not bound_token(base/'token', cfg, owner):
+            print('Выбери чаты в tgai permissions и обнови токен в клиентах.')
     finally:
         if c.is_connected(): c.disconnect()
 if __name__=='__main__':
     try:main()
     except (KeyboardInterrupt,EOFError):print('Прервано.')
+    except ConfigError as exc:sys.exit(str(exc))
     except Exception as e:sys.exit('Ошибка: '+type(e).__name__)

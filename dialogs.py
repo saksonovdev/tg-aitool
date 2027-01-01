@@ -3,7 +3,8 @@ import json, logging, sys, unicodedata
 from pathlib import Path
 from telethon.sync import TelegramClient
 from telethon import functions, types, utils
-from access import ConfigError, load_config, save_config
+from access import ConfigError, load_config
+from account import bound_token, save_access, valid_owner
 
 BASE = Path.home() / '.config/tg-aitool'
 CONFIG = BASE / 'config.json'
@@ -48,15 +49,18 @@ def in_folder(f,d,me):
     return bool(getattr(f,key,False))
 
 
-def permissions(rows, folders, dates, settings=None):
-    original, cfg = load_config(CONFIG) if settings is None else settings
-    old = set(cfg.get('allowed_chat_ids', []))
-    w = cfg.get('write_chat_ids', [])
+def permissions(rows, folders, dates, owner, settings):
+    original, cfg = settings
+    rotate = bound_token(BASE/'token', cfg, owner) is None
+    old = set() if rotate else set(cfg.get('allowed_chat_ids', []))
+    w = [] if rotate else cfg.get('write_chat_ids', [])
     rows = dict(rows)
     for i in old | set(w):
         rows.setdefault(i, 'Нет в списке диалогов')
     if not rows:
         sys.exit('Нет доступных чатов')
+    if rotate:
+        print('Выбери чаты заново. При сохранении будут заменены права и токен MCP.', flush=True)
     from picker import Picker
     selection = Picker(rows,old,w,folders,dates).run()
     if selection is None:
@@ -66,8 +70,12 @@ def permissions(rows, folders, dates, settings=None):
         sys.exit('Ошибка выбора')
     cfg['allowed_chat_ids'] = sorted(new)
     cfg['write_chat_ids'] = sorted(write)
-    if not save_config(CONFIG, original, cfg):
-        sys.exit('Настройки изменены извне. Открой меню заново.')
+    try:
+        save_access(CONFIG, original, cfg, owner, rotate=rotate)
+    except ConfigError as exc:
+        sys.exit(str(exc))
+    if rotate:
+        print('Новый токен: tgai mcptoken. Обнови заголовок Authorization в клиентах.')
     print(f'Сохранено: R={len(new)}, W={len(write)}. Запуск: tgai start · только чтение')
 
 
@@ -82,7 +90,7 @@ def main(cmd):
     try:
         c.connect()
         me = c.get_me()
-        if not me:
+        if not valid_owner(getattr(me, 'id', None)):
             sys.exit('Сессия недействительна. Выполни tgai login')
         if cmd == 'me':
             print('Telegram: авторизация подтверждена')
@@ -108,7 +116,7 @@ def main(cmd):
             rows[d.id] = label+' · '+display_name(d)
     finally:
         c.disconnect()
-    if cmd=='permissions': permissions(rows,folders,dates,settings)
+    if cmd=='permissions': permissions(rows,folders,dates,me.id,settings)
     else:
         for i,name in rows.items(): print(i,name)
 

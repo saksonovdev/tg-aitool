@@ -1,11 +1,16 @@
 """Exercise the CLI against an isolated tmux socket, HOME and fake server."""
 import os
+import pty
+import select
 import shutil
 import subprocess as sp
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+from account import save_access
+from test_owner_flow import install_telegram
 
 
 @unittest.skipUnless(shutil.which('tmux'), 'tmux is required')
@@ -19,8 +24,9 @@ class StopTest(unittest.TestCase):
             self.env.pop(k,None)
         self.app=self.root/'tg-aitool'
         self.app.mkdir()
-        for name in ('tgai','lifecycle.py','access.py'):
+        for name in ('tgai','lifecycle.py','access.py','account.py','verify_owner.py'):
             shutil.copy(name,self.app)
+        install_telegram(self.app)
         self.bin=self.root/'telegram-mcp/.venv/bin'
         self.bin.mkdir(parents=True)
         (self.bin/'python').symlink_to(sys.executable)
@@ -30,9 +36,9 @@ class StopTest(unittest.TestCase):
         server.write_text(f'#!{self.bin}/python\nimport time\ntry: time.sleep(60)\nexcept KeyboardInterrupt: time.sleep(.25)\n')
         server.chmod(0o700)
         cfg=self.root/'.config/tg-aitool';cfg.mkdir(parents=True)
-        (cfg/'config.json').write_text('{"allowed_chat_ids":[-9]}')
+        save_access(cfg/'config.json',None,{'allowed_chat_ids':[-9]},101,rotate=True)
         (cfg/'auth.json').write_text('{"api_id":1,"api_hash":"test"}')
-        (cfg/'aitool.session').touch()
+        (cfg/'aitool.session').write_text('101')
         # Never use the real default socket, even on tmux builds ignoring TMUX_TMPDIR.
         executable=shutil.which('tmux')
         wrapper=self.root/'tmux'
@@ -48,9 +54,21 @@ class StopTest(unittest.TestCase):
     def cli(self,cmd):
         return self.call(sys.executable,str(self.app/'tgai'),cmd)
 
+    def read_header(self):
+        master, tty = pty.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, tty)
+        result = sp.run([sys.executable, self.app/'tgai', 'mcptoken'], env=self.env, stdout=tty,
+                        stderr=sp.PIPE, stdin=sp.DEVNULL, timeout=5)
+        header = os.read(master, 500).strip() if select.select([master], [], [], 0)[0] else b''
+        return result.returncode, header
+
     def test_stop_then_permissions(self):
         self.assertEqual(self.cli('start').returncode,0)
         self.call('tmux','has-session','-t','=tgai',check=True)
+        status, header = self.read_header()
+        self.assertEqual(status, 0)
+        self.assertTrue(header == b'Authorization: Bearer ' + (self.root/'.config/tg-aitool/token').read_bytes())
         result=self.cli('stop')
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertIn('menu ready',self.cli('permissions').stdout)
@@ -60,6 +78,9 @@ class StopTest(unittest.TestCase):
     def test_unrelated_and_ambiguous(self):
         self.call('tmux','new-session','-d','-s','tgai','sleep 60',check=True)
         for _ in range(2):
+            status, header = self.read_header()
+            self.assertNotEqual(status, 0)
+            self.assertFalse(header)
             result=self.cli('stop'); self.assertNotEqual(result.returncode,0)
             self.assertNotIn('Traceback',result.stderr)
             self.call('tmux','new-window','-d','-t','tgai:','sleep 60',check=True)
