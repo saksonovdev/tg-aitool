@@ -6,15 +6,22 @@ D=Path.home()/'.config/tg-aitool'; D.mkdir(mode=0o700,parents=True,exist_ok=True
 P=Path(__file__).resolve().parent; U=P.parent/'telegram-mcp'
 C=D/'config.json'; T=D/'token'; A=D/'auth.json'; S=D/'aitool.session'
 cmd=sys.argv[1] if len(sys.argv)>1 else 'help'
-def busy():
-    return sp.run(['tmux','has-session','-t','=tgai'],capture_output=True).returncode==0
 def lock():
     f=(D/'lock').open('a');
     try:fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
     except BlockingIOError:sys.exit('Сессия занята')
     os.set_inheritable(f.fileno(),True);return f
 if cmd in ('help','-h','--help'):
-    print('tgai\n  Аккаунт   login · logout · auth [set] · me · sessions\n  Диалоги   chats · channels · groups · folders\n  Доступ    permissions · config · mcptoken [renew]\n  Сервис    start · status · stop\n  Система   version [--verbose] · update [--check] · doctor\nПеред изменением прав останови MCP: tgai stop\nИсправить config.json: tgai config\nНовый аккаунт или переход со старого формата: tgai permissions, затем обнови токен в клиентах.')
+    print("""tgai
+  Аккаунт   login · logout · auth [set] · me · sessions
+  Диалоги   chats · channels · groups · folders
+  Доступ    permissions · config · mcptoken [renew]
+  Сервис    start · status · stop
+  Система   version [--verbose] · update [--check] · doctor
+Сессия tmux: tgai status · проверка MCP: tgai doctor
+Перед изменением прав останови MCP: tgai stop
+Исправить config.json: tgai config
+Новый аккаунт или переход со старого формата: tgai permissions, затем обнови токен в клиентах.""")
     sys.exit()
 if cmd in ('attach','rollback','bridge'):
     print('Команда удалена. См. tgai help',file=sys.stderr)
@@ -44,15 +51,15 @@ if (P/'updater.py').exists() and P.parent.parent != Path.home()/'.local/share/tg
     selected=updater.active(updater.slots()[0])
     if selected!=P:
         os.execv(sys.executable,[sys.executable,str(selected/'tgai'),*sys.argv[1:]])
+import lifecycle
 if cmd=='status':
-    print('tgai:', 'tmux активен' if busy() else 'остановлен', '| auth.json:',A.is_file(),'| aitool.session:',S.is_file())
+    state = 'tmux активен · проверь MCP: tgai doctor' if lifecycle.running() else 'остановлен'
+    print('tgai:', state, '| auth.json:',A.is_file(),'| aitool.session:',S.is_file())
 elif cmd=='stop':
-    from lifecycle import stop
-    stop(U/'.venv/bin/telegram-mcp',D/'lock')
+    lifecycle.stop(U/'.venv/bin/telegram-mcp',D/'lock')
 elif cmd=='config':
-    from lifecycle import running
     try:
-        if running():
+        if lifecycle.running():
             sys.exit('Сначала останови MCP: tgai stop')
         with lock() as guard:
             if os.path.lexists(C) and not C.is_file():
@@ -77,20 +84,19 @@ elif cmd=='config':
 elif cmd in ('mcptoken','token'):
     from access import ConfigError, load_config
     from account import token, verify_owner
-    from lifecycle import running, server_pane
     if sys.argv[2:] not in ([],['renew']):sys.exit('Использование: tgai mcptoken [renew]')
     renew = len(sys.argv)==3
     if not sys.stdout.isatty() or (renew and not sys.stdin.isatty()):sys.exit('Только в терминале')
     if not (A.is_file() and S.is_file()):sys.exit('Сначала tgai login')
     try:
-        active = running()
+        active = lifecycle.running()
         if active and renew:
             sys.exit('Сначала tgai stop')
         if not active:
             guard = lock()
         original, settings = load_config(C)
         if active:
-            server_pane(U/'.venv/bin/telegram-mcp', D/'lock')
+            lifecycle.server_pane(U/'.venv/bin/telegram-mcp', D/'lock')
         else:
             verify_owner(P, guard, settings.get('owner_id'))
         token(C, original, settings, renew)
@@ -99,19 +105,19 @@ elif cmd in ('mcptoken','token'):
     except (KeyboardInterrupt, EOFError):sys.exit('Отменено')
 elif cmd in ('me','chats','channels','groups','folders','permissions'):
     if not (A.is_file() and S.is_file()):sys.exit('Сначала tgai login')
-    if busy():sys.exit('Сначала останови MCP: tgai stop')
+    if lifecycle.running():sys.exit('Сначала останови MCP: tgai stop')
     guard=lock();python=str(P/'.venv/bin/python')
     os.execv(python,[python,str(P/'dialogs.py'),cmd])
 elif cmd in ('login','logout','auth','sessions'):
     if sys.argv[2:] and not (cmd=='auth' and sys.argv[2:]==['set']):sys.exit('Неизвестный аргумент')
-    if busy():sys.exit('Сначала tgai stop')
+    if lifecycle.running():sys.exit('Сначала tgai stop')
     guard=lock();python=str(P/'.venv/bin/python')
     os.execv(python,[python,str(P/'login.py'),*sys.argv[1:]])
 elif cmd in ('start','_run'):
     from access import ConfigError, load_config
     from account import CHOOSE, bound_token, verify_owner
     if not (A.is_file() and S.is_file()):sys.exit('Сначала tgai login')
-    if cmd=='start' and busy():sys.exit('Уже запущен')
+    if cmd=='start' and lifecycle.running():sys.exit('Сессия tmux tgai уже есть. Проверь tgai doctor.')
     guard=lock()
     try:
         original, settings = load_config(C)
@@ -131,7 +137,6 @@ elif cmd in ('start','_run'):
     except ConfigError as exc:
         sys.exit(str(exc))
     if cmd=='start':
-        import lifecycle
         guard.close()  # _run takes the lock and reads the configuration again.
         try:
             command = shlex.join([sys.executable, str(P/'tgai'), '_run'])

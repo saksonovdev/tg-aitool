@@ -2,6 +2,7 @@
 
 ## В разработке
 
+- [`tgai status`](https://github.com/saksonovdev/tg-aitool/issues/22) различает активную сессию `tgai`, подтверждённую остановку и ошибку проверки tmux. При ошибке проверка завершается с ненулевым кодом.
 - [Привязка прав и токена MCP к аккаунту Telegram](https://github.com/saksonovdev/tg-aitool/issues/18). При переходе со старого формата сначала останови MCP. После обновления [заново выбери чаты и замени заголовок в клиентах](README.md#привязка-к-аккаунту).
 - При [ошибке в `config.json`](https://github.com/saksonovdev/tg-aitool/issues/24) `tgai start` и `tgai permissions` подсказывают, как исправить файл, до подключения к Telegram. Проверяются оба списка прав.
 - [`tgai permissions`](https://github.com/saksonovdev/tg-aitool/issues/20) отменяет сохранение при конфликте, в том числе если `config.json` удалили во время выбора чатов.
