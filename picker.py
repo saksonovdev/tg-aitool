@@ -2,12 +2,21 @@
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal
+from textual.containers import Horizontal, Vertical
 from textual.widgets import Button, Input, OptionList, Static
 from textual.widgets.option_list import Option
 
 
 class ChatList(OptionList):
+    def option_visible(self, index):
+        # Scrolling with a finger or wheel can leave the highlight off screen.
+        # Use the same rendered option metadata as a tap, including wrapped rows.
+        area = self.scrollable_content_region.intersection(self.screen.region)
+        return bool(area) and any(
+            self.screen.get_style_at(area.x, y).meta.get('option') == index
+            for y in range(area.y, area.bottom)
+        )
+
     async def _on_click(self, event):
         event.prevent_default()
         index = event.style.meta.get('option')
@@ -25,6 +34,7 @@ class Picker(App):
     FILTERS = ('Все', 'Каналы', 'Группы', 'Личные', 'Боты', 'Выбрано')
     TYPES = ((), ('Канал',), ('Группа',), ('Личный','Избранное'), ('Бот',), ())
     AUTO_FOCUS = "#chats"
+    MIN_WIDTH, MIN_HEIGHT = 28, 14
     CSS = '''
     Screen { background: #1e1e2e; color: #cdd6f4; }
     #count { color: #a6e3a1; text-style: bold; height: auto; }
@@ -42,13 +52,21 @@ class Picker(App):
     .tabs Button.current:focus { text-style: bold underline; }
     #chats { scrollbar-size-vertical: 1; scrollbar-background: #181825; scrollbar-color: #585b70; }
     #tools { height: 2; }
-    #tools Button { height: 2; border: none; padding: 0; min-width: 6; background: #45475a; }
+    #tools Button { height: 2; border: none; padding: 0; min-width: 7; background: #45475a; }
     #reset { color: #f38ba8; }
     #folder { width: 2fr; }
+    #tools #sort { min-width: 10; }
     #hint { height: auto; color: #bac2de; }
     Horizontal { height: 3; }
     Button { width: 1fr; min-width: 8; }
     #ok { background: #a6e3a1; color: #11111b; }
+    Screen.-compact .tabs, Screen.-compact .tabs Button,
+    Screen.-compact #tools, Screen.-compact #tools Button { height: 1; }
+    Screen.-compact Input { height: 1; border-top: none; border-bottom: none; }
+    Screen.-compact #actions, Screen.-compact #actions Button { height: 2; border: none; }
+    #size-warning { display: none; height: 1fr; content-align: center middle; }
+    Screen.-too-small #editor { display: none; }
+    Screen.-too-small #size-warning { display: block; }
     '''
     BINDINGS = [Binding('escape','cancel',priority=True),
                 Binding('enter','enter_key',priority=True),
@@ -74,6 +92,11 @@ class Picker(App):
         self.positions = [0] * len(self.FILTERS)
 
     def compose(self) -> ComposeResult:
+        yield Static(f'Нужно {self.MIN_WIDTH}×{self.MIN_HEIGHT}\nУвеличь окно\nEsc — назад', id='size-warning')
+        with Vertical(id='editor'):
+            yield from self.controls()
+
+    def controls(self) -> ComposeResult:
         yield Static(id='count')
         for start in (0, 3):
             with Horizontal(classes='tabs'):
@@ -86,7 +109,7 @@ class Picker(App):
             yield Button('Сброс',id='reset')
         yield ChatList(id='chats')
         yield Static(id='hint')
-        with Horizontal():
+        with Horizontal(id='actions'):
             yield Button('Отмена',id='back')
             yield Button('Далее',id='ok')
 
@@ -97,6 +120,20 @@ class Picker(App):
         self.search = self.query_one(Input)
         self.refresh_list()
         self.chats.focus()
+
+    def on_resize(self, event):
+        self.screen.set_class(event.size.height < 21, '-compact')
+        small = not self.has_room(event.size)
+        if small == self.screen.has_class('-too-small'):
+            return
+        self.screen.set_class(small, '-too-small')
+        if small:
+            self.resume_search = isinstance(self.focused, Input)
+        else:
+            # Hiding the editor clears focus. Keep typing in the same query
+            # without selecting all text or interpreting r/w as permissions.
+            target = self.search if self.resume_search else self.chats
+            self.call_after_refresh(self.screen.set_focus, target, from_app_focus=True)
 
     def label(self, k):
         text = Text(no_wrap=not self.review,overflow='ellipsis')
@@ -185,8 +222,14 @@ class Picker(App):
     def on_option_list_option_selected(self,event):
         self.pick(event.option_index)
 
+    def has_room(self, size):
+        return size.width >= self.MIN_WIDTH and size.height >= self.MIN_HEIGHT
+
     def pick(self,index,write=False):
-        if self.review or index is None: return
+        if self.review or index is None or not self.has_room(self.size): return
+        if not self.chats.option_visible(index):
+            self.chats.scroll_to_highlight()
+            return
         if self.mode:
             if self.mode=='folder': self.folder=index
             elif index==1: self.chosen.clear(); self.writes.clear()
@@ -221,6 +264,7 @@ class Picker(App):
         self.review=False; self.refresh_list(); self.chats.focus()
 
     def action_enter_key(self):
+        if not self.has_room(self.size): return
         if isinstance(self.focused,Button) and self.focused.id in ('folder','sort','reset'): return self.toolbar(self.focused.id)
         if isinstance(self.focused, Button) and self.focused.id.startswith('tab'):
             return self.switch_tab(int(self.focused.id[3:]))
@@ -229,6 +273,8 @@ class Picker(App):
         self.advance()
 
     def advance(self):
+        if not self.has_room(self.size) or not self.chats.scrollable_content_region.intersection(self.screen.region):
+            return
         if self.mode: return self.pick(self.chats.highlighted)
         if not self.changed(): return
         if self.review: return self.exit((set(self.chosen),set(self.writes)))
