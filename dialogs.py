@@ -76,7 +76,13 @@ def permissions(rows, folders, dates, owner, settings):
         sys.exit(str(exc))
     if rotate:
         print('Новый токен: tgai mcptoken. Обнови заголовок Authorization в клиентах.')
-    print(f'Сохранено: R={len(new)}, W={len(write)}. Запуск: tgai start · только чтение')
+    print(f'Сохранено: R={len(new)}, W={len(write)}.')
+    if write:
+        print('Отметка W не разрешает отправку.')
+    if new:
+        print('Запуск: tgai start · только чтение')
+    else:
+        print('Запуск запрещён. Открой tgai permissions и выбери хотя бы один чат с R.')
 
 
 def main(cmd):

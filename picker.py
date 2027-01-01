@@ -218,7 +218,7 @@ class Picker(App):
         self.search.display = not self.review
         self.query_one('#back',Button).label = 'Назад' if self.review else 'Отмена'
         self.query_one('#ok',Button).label = 'Сохранить' if self.review else 'Далее'
-        hint = 'Проверь изменения · Esc назад' if self.review else f'1-й R: читать · 2-й W: запрос · {len(self.visible_ids)}'
+        hint = 'Проверь изменения · Esc назад' if self.review else f'1-й R: читать · 2-й W: без отправки · {len(self.visible_ids)}'
         self.query_one('#hint',Static).update(hint if self.visible_ids else 'Ничего не найдено')
         self.counts()
 
