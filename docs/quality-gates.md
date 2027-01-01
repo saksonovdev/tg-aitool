@@ -13,11 +13,12 @@
   printf 'Каталог проверки: %s\n' "$work"
   python3.14 -m venv "$work/venv"
   export PATH="$work/venv/bin:$PATH"
-  python -m pip install telethon==1.46.0 -r requirements-ui.txt
   pin=$(python -c 'from updater import ROOT, pair; print(pair(ROOT)[1])')
   git clone --branch main --single-branch https://github.com/saksonovdev/telegram-mcp.git "$work/server"
   git -C "$work/server" merge-base --is-ancestor "$pin" origin/main
   git -C "$work/server" checkout --detach "$pin"
+  python -m pip install -r requirements-ui.txt telethon==1.46.0 mcp==1.30.0 pydantic==2.13.4 "$work/server"
+  python -m pip check
   command -v tmux
   bash -n install.sh
   PYTHONPATH="$work/server" bash check.sh
@@ -27,6 +28,8 @@
 
 Для получения зависимостей и исходников нужна сеть. Сами проверки используют фикстуры, временный HOME и loopback. Убедись, что тесты tmux не пропущены.
 
+Для отдельной проверки профиля замени строку запуска `check.sh` в примере на `PYTHONPATH="$work/server" python -m unittest -v test_mcp_profile`. Укажи в `PYTHONPATH` один каталог с исходниками закреплённого сервера. Устанавливай сервер по пути к этой копии: имя `telegram-mcp` на PyPI занято другим проектом. При смене ревизии сверяй версии `mcp` и `pydantic` с `uv.lock`, а Telethon — с [установщиком](../bootstrap.py).
+
 | Что доказывает пример | Где проверить |
 |---|---|
 | Отказ запуска удалённых команд и выбор установленной версии | [CLI](../test_cli_trim.py), [загрузчик](../test_launcher.py), [селектор](../test_selector.py) |
@@ -34,6 +37,7 @@
 | Версия серверного пакета, выбор окружения и переход со старых тегов | [Подготовка слота](../test_stage.py), [миграция](../test_migrate.py) |
 | Остановка и диагностика процесса | [tmux](../test_stop.py), [doctor](../test_diagnostics.py) |
 | Изменения разрешений, навигация и отмена | [TUI](../test_picker.py), [размер окна и прокрутка](../test_small_screen.py) |
+| Параметры `_run`, шесть инструментов, чтение по ID и отказ без R | [FastMCP и FakeTelegram](../test_mcp_profile.py) |
 | Архивные сценарии Bridge, отдельно от действующего сервера | [Формат](../test_content.py), [FakeTelegram](../test_read.py), [loopback](../test_bridge_local.py) |
 | Локальные ключи и действия с тестовой сессией | [Аккаунт](../test_account.py) |
 
