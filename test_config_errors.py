@@ -1,5 +1,6 @@
 """#24: ошибочные права блокируют запуск и Telegram, но не ручную правку."""
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -12,7 +13,7 @@ import access
 
 class ConfigValidation(unittest.TestCase):
     def test_partial_list_and_malformed_json(self):
-        for data in (b'\xff', b'', b'{"a":NaN}', b'{"a":-Infinity}',
+        for data in (b'\xff', b'', b'{"a":NaN}', b'{"a":-Infinity}', b'{"a":1e999}', br'{"a":"\ud800"}',
                      b'{"allowed_chat_ids":[1,2,null]}', b'{"write_chat_ids":[-42,"3"]}'):
             with self.subTest(data=data), self.assertRaises(access.ConfigError):
                 access.parse_config(data)
@@ -24,6 +25,17 @@ class ConfigValidation(unittest.TestCase):
             path.mkdir()
             with self.assertRaisesRegex(access.ConfigError, 'tgai config'):
                 access.load_config(path)
+            path.rmdir()
+            os.mkfifo(path)
+            with self.assertRaisesRegex(access.ConfigError, 'tgai config'):
+                access.load_config(path)
+
+    def test_invalid_number_cannot_be_written(self):
+        with tempfile.TemporaryDirectory() as home:
+            path = Path(home) / 'config.json'
+            with self.assertRaises(ValueError):
+                access.save_config(path, None, {'extra': float('inf')})
+            self.assertEqual(list(path.parent.iterdir()), [])
 
 
 def executable(path, body):
@@ -98,7 +110,7 @@ def TelegramClient(*args, **kwargs):
         self.assertLess(len(output), 300)
 
     def test_bad_config(self):
-        cases = ['{"PRIVATE":', '["PRIVATE"]', 'null',
+        cases = ['{"PRIVATE":', '["PRIVATE"]', 'null', '{"allowed_chat_ids":[1],"extra":1e999}',
                  '{"allowed_chat_ids":[],"allowed_chat_ids":[987654321]}']
         for field in ("allowed_chat_ids", "write_chat_ids"):
             for invalid in ("PRIVATE", [True], [1.0], ["987654321"], [0], [777000]):
@@ -114,6 +126,15 @@ def TelegramClient(*args, **kwargs):
         for cmd in ("start", "_run"):
             with self.subTest(cmd=cmd):
                 self.rejected(cmd, '{"allowed_chat_ids":[],"write_chat_ids":[987654321]}')
+
+    def test_dangling_config_does_not_open_telegram(self):
+        self.config.symlink_to(self.home / 'PRIVATE')
+        result = self.invoke('permissions')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.effect.exists())
+        self.assertTrue(self.config.is_symlink())
+        self.assertIn('tgai config', result.stderr)
+        self.assertNotRegex(result.stderr, "Traceback|PRIVATE")
 
     def test_repair(self):
         self.config.write_text('{"PRIVATE":')
