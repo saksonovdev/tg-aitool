@@ -1,6 +1,7 @@
 """Install the small selector. Never modify a foreign launcher or a release slot."""
 import os
 import tempfile
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
@@ -36,40 +37,58 @@ def backup_for(dest):
     raise ValueError('Резервная копия tgai.before-stable уже существует')
 
 
-def publish(cli,dest):
-    data=payload(cli)
-    backup = None
-    if os.path.lexists(dest):
-        if not owned(cli,dest):raise ValueError('Чужая команда tgai')
-        if not dest.is_symlink() and dest.read_bytes()==data:
-            if not os.access(dest,os.X_OK):raise ValueError('tgai не исполняемый')
-            return
-        backup = backup_for(dest)
-    out = tempfile.NamedTemporaryFile(dir=dest.parent, delete=False)
-    try:
-        with out:
-            out.write(data)
-            out.flush()
-            os.fchmod(out.fileno(), 0o700)
-            os.fsync(out.fileno())
-            prepared = os.fstat(out.fileno())
-        if backup is not None:
-            if dest.is_symlink():
-                backup.symlink_to(os.readlink(dest))
-            else:
-                os.link(dest, backup)
+@dataclass
+class LauncherUpdate:
+    """Track the file prepared by this attempt across the whole slot switch."""
+    cli: Path
+    dest: Path
+    _prepared: os.stat_result | None = field(init=False, default=None)
+
+    def committed(self):
+        if self._prepared is None:
+            return False
         try:
-            os.replace(out.name, dest)
-        except (OSError, KeyboardInterrupt):
-            # A signal after rename must not roll the selector back under
-            # a launcher that has already committed the new installation.
-            if os.path.lexists(dest) and os.path.samestat(prepared, dest.lstat()):
+            return os.path.samestat(self._prepared, self.dest.lstat())
+        except FileNotFoundError:
+            return False
+
+    def publish(self):
+        data = payload(self.cli)
+        dest = self.dest
+        backup = None
+        if os.path.lexists(dest):
+            if not owned(self.cli, dest):
+                raise ValueError('Чужая команда tgai')
+            if not dest.is_symlink() and dest.read_bytes() == data:
+                if not os.access(dest, os.X_OK):
+                    raise ValueError('tgai не исполняемый')
                 return
+            backup = backup_for(dest)
+        out = tempfile.NamedTemporaryFile(dir=dest.parent, delete=False)
+        try:
+            with out:
+                out.write(data)
+                out.flush()
+                os.fchmod(out.fileno(), 0o700)
+                os.fsync(out.fileno())
+                self._prepared = os.fstat(out.fileno())
             if backup is not None:
-                backup.unlink()
-            raise
-    finally:
-        Path(out.name).unlink(missing_ok=True)
+                if dest.is_symlink():
+                    backup.symlink_to(os.readlink(dest))
+                else:
+                    os.link(dest, backup)
+            try:
+                os.replace(out.name, dest)
+            except (OSError, KeyboardInterrupt):
+                if backup is not None and not self.committed():
+                    backup.unlink()
+                raise
+        finally:
+            Path(out.name).unlink(missing_ok=True)
+
+
+def publish(cli, dest):
+    LauncherUpdate(cli, dest).publish()
 
 
 if __name__=='__main__':

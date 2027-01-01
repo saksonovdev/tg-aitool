@@ -275,29 +275,36 @@ def start_checked(cli=None):
 LOCK=Path.home()/'.config/tg-aitool/lock'
 
 
-def switch(target, key, previous, *, current=None, finalize=None):
+def switch(target, key, previous, *, current=None, launcher=None):
     current = current or active(key)
     verify(active(target))
-    was_running=lifecycle.running()
-    if was_running:
-        lifecycle.stop(current.parent/'telegram-mcp/.venv/bin/telegram-mcp',LOCK)
+    was_running = lifecycle.running()
     try:
+        if was_running:
+            lifecycle.stop(current.parent/'telegram-mcp/.venv/bin/telegram-mcp', LOCK)
         with LOCK.open('a') as guard:
             fcntl.flock(guard,fcntl.LOCK_EX|fcntl.LOCK_NB)
             activate(target,key)
-            if not was_running and finalize is not None:
-                finalize()
+            if not was_running and launcher is not None:
+                launcher.publish()
         if was_running:
             start_checked()
-            if finalize is not None:
-                finalize()
+            if launcher is not None:
+                launcher.publish()
     except (Exception,SystemExit,KeyboardInterrupt) as error:
         # A signal can arrive after rename(2) and before activate returns.
         # Use the actual selector, never restart against an unknown choice.
         choice = slots()
         changed = choice == [target, key]
+        # A newly published launcher may reject the previous selector.
+        # Its rename commits the verified pair, even if cleanup is interrupted.
+        if changed and launcher is not None and launcher.committed():
+            return
         if not changed and choice != [key, previous]:
             raise ValueError('Выбор версии изменился. Проверь tgai status и tmux вручную.') from error
+        if not changed and isinstance(error, SystemExit):
+            # lifecycle.stop could not establish ownership or confirm shutdown.
+            raise
         try:
             if changed and was_running and lifecycle.running():
                 lifecycle.stop(active(target).parent/'telegram-mcp/.venv/bin/telegram-mcp',LOCK)

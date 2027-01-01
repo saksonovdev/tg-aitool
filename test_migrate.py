@@ -223,6 +223,50 @@ class MigrationTests(TestCase):
         self.assertEqual(self.backup.readlink(), self.source/'tgai')
         migrate.migrate(self.source, self.entry, check=True)
 
+    def test_interrupt_during_launcher_cleanup_keeps_new_service_and_selector(self):
+        self.legacy()
+        u.activate(None, 'v0.1.1-older')
+        u.record(self.source).write_text(json.dumps(self.identities[self.source]))
+        self.running.return_value = True
+        unlink = Path.unlink
+        interrupted = []
+
+        def interrupt(path, **kwargs):
+            if path.parent == self.entry.parent and not self.entry.is_symlink():
+                interrupted.append(path)
+                raise KeyboardInterrupt
+            unlink(path, **kwargs)
+
+        with mock.patch.object(Path, 'unlink', interrupt):
+            migrate.migrate(self.source, self.entry)
+        self.assertEqual(len(interrupted), 1)
+        self.assertEqual(u.slots(), [self.target, None])
+        self.assertEqual(self.backup.readlink(), self.source/'tgai')
+        self.assertEqual(launcher.selected(u.STORE), u.active(self.target)/'tgai')
+        self.stop.assert_called_once_with(self.source.parent/'telegram-mcp/.venv/bin/telegram-mcp', u.LOCK)
+        self.start.assert_called_once_with()
+        migrate.migrate(self.source, self.entry, check=True)
+
+    def test_interrupt_after_stopping_old_service_restarts_it_if_safe(self):
+        cli = self.stable()
+        original = u.slots()
+        self.running.side_effect = [True, False]
+        self.stop.side_effect = KeyboardInterrupt
+        with self.assertRaisesRegex(ValueError, 'Переключение'):
+            migrate.migrate(self.source, self.entry)
+        self.assertEqual(u.slots(), original)
+        self.start.assert_called_once_with(cli)
+
+    def test_unverified_old_pane_cancels_migration_without_restart(self):
+        self.stable()
+        original = u.slots()
+        self.running.side_effect = [True, False]
+        self.stop.side_effect = SystemExit('Неоднозначная сессия tgai')
+        with self.assertRaisesRegex(SystemExit, 'Неоднозначная сессия'):
+            migrate.migrate(self.source, self.entry)
+        self.assertEqual(u.slots(), original)
+        self.start.assert_not_called()
+
     def test_interrupt_after_selector_replace_restores_previous_service_and_pair(self):
         cli = self.stable()
         original = u.slots()
@@ -346,7 +390,7 @@ class MigrationTests(TestCase):
         cli = self.stable()
         before = u.slots()
         self.running.side_effect = [True, True, False]
-        with mock.patch.object(install_launcher, 'publish', side_effect=OSError('read only')):
+        with mock.patch.object(install_launcher.LauncherUpdate, 'publish', side_effect=OSError('read only')):
             with self.assertRaisesRegex(ValueError, 'Переключение'):
                 migrate.migrate(self.source, self.entry)
         self.assertEqual(u.slots(), before)

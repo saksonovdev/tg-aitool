@@ -90,7 +90,7 @@ def migrate(source, entry, *, check=False):
             if installation(source, entry) != plan:
                 raise ValueError('Установка изменилась. Переключение отменено.')
             updater.switch(target, key, previous, current=cli,
-                           finalize=lambda: install_launcher.publish(source, entry))
+                           launcher=install_launcher.LauncherUpdate(source, entry))
     print('Готово. Проверь tgai version --verbose и tgai status.')
 
 
