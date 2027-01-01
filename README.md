@@ -2,7 +2,7 @@
 
 `tgai` подключает личный аккаунт Telegram к RikkaHub через локальный [telegram-mcp](https://github.com/saksonovdev/telegram-mcp). Владелец выбирает чаты в Termux. Команда `tgai start` открывает **шесть инструментов чтения**. В этом режиме отправка сообщений отключена даже при установленной отметке W.
 
-[Релизы](https://github.com/saksonovdev/tg-aitool/releases) · [Изменения](CHANGELOG.md) · [План](ROADMAP.md) · [Документация](docs/README.md) · [Сообщить о проблеме](https://github.com/saksonovdev/tg-aitool/issues)
+[Релизы](https://github.com/saksonovdev/tg-aitool/releases) · [Изменения](CHANGELOG.md) · [План 0.1.3](ROADMAP.md#стабилизация-cli-в-013) · [Документация](docs/README.md) · [Сообщить о проблеме](https://github.com/saksonovdev/tg-aitool/issues)
 
 **Граница доступа.** Ограничения действуют внутри MCP. Процесс с доступом к оболочке того же Termux может прочитать файл сессии. Для агента, которому нужно только чтение Telegram, оставь доступ к MCP без оболочки. Никому не передавай файлы из `~/.config/tg-aitool/`, коды входа и заголовок авторизации.
 
