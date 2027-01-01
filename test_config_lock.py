@@ -33,6 +33,10 @@ if [ "$PROBE" = hold ]; then
     echo ready >&2
     read -r reply
 fi
+if [ "$PROBE" = child ]; then
+    exec 9<&0
+    (echo ready >&2; read -r reply <&9) &
+fi
 if [ "$PROBE" = yes ]; then
     PROBE=no RESULT=0 "$PYTHON" -B "$CLI" config
     echo "$?" > "$HOME/parallel"
@@ -136,18 +140,30 @@ class ConfigLockTest(unittest.TestCase):
         self.check_editor("missing", 0)
 
     def test_editor_keeps_lock_if_cli_exits_early(self):
+        self.check_lifetime("hold")
+
+    def test_editor_helper_does_not_keep_lock_after_editor_exit(self):
+        self.check_lifetime("child")
+
+    def check_lifetime(self, probe):
         env = dict(HOME=str(self.home), PATH=str(self.home), STATE="stopped",
-                   EDITOR=str(self.home / "editor"), PROBE="hold", RESULT="0")
+                   EDITOR=str(self.home / "editor"), PROBE=probe, RESULT="0")
         with subprocess.Popen([sys.executable, "-B", str(CLI), "config"], cwd=self.home,
                               env=env, stdin=self.tty, stdout=subprocess.DEVNULL,
                               stderr=subprocess.PIPE) as parent:
             try:
                 self.assertTrue(select.select([parent.stderr], [], [], 5)[0])
                 self.assertEqual(parent.stderr.readline(), b"ready\n")
-                parent.terminate()
+                if probe == "hold":
+                    parent.terminate()
                 parent.wait(timeout=5)
-                with self.lock.open("a") as lock, self.assertRaises(BlockingIOError):
-                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                with self.lock.open("a") as lock:
+                    if probe == "hold":
+                        with self.assertRaises(BlockingIOError):
+                            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    else:
+                        self.assertEqual(parent.returncode, 0)
+                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             finally:
                 os.write(self.tty_master, b"done\n")
                 self.assertTrue(select.select([parent.stderr], [], [], 5)[0])

@@ -61,8 +61,12 @@ elif cmd=='config':
             print(C)
             print('allowed_chat_ids: числовые ID чатов. Пустой список запрещает запуск MCP.', flush=True)
             if sys.stdin.isatty():
-                # Either process can outlive the other. Both retain the same lock.
-                sp.run([os.getenv('EDITOR') or 'nano', str(C)], check=True, pass_fds=(guard.fileno(),))
+                # The editor can outlive the CLI. Its helpers must not keep the lock
+                # once the CLI has observed the foreground editor exit.
+                try:
+                    sp.run([os.getenv('EDITOR') or 'nano', str(C)], check=True, pass_fds=(guard.fileno(),))
+                finally:
+                    fcntl.flock(guard, fcntl.LOCK_UN)
     except (OSError, sp.SubprocessError) as exc:
         sys.exit('Не удалось открыть настройки. Проверь tmux и редактор: ' + type(exc).__name__)
     except KeyboardInterrupt:
