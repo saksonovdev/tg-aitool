@@ -57,6 +57,7 @@ def run_registry(source):
             os.getenv('TELEGRAM_SESSION_NAME') != str(base / 'aitool.session') or
             os.getenv('TELEGRAM_MCP_HTTP_TOKEN') != (base / 'token').read_text().strip()):
         raise AssertionError('Expected the isolated CLI session and its bound token')
+    cli_ids = os.getenv('TELEGRAM_ALLOWED_CHAT_IDS', '').split(',')
     os.environ['TELEGRAM_SESSION_NAME'] = ':memory:'
     sys.path.insert(0, str(source))  # _run deliberately drops PYTHONPATH.
     from telegram_mcp import runner, runtime
@@ -77,6 +78,8 @@ def run_registry(source):
             replies[chat] = content[0].text
         report = {
             'transport': os.getenv('MCP_TRANSPORT'),
+            'cli_ids': cli_ids,
+            'server_ids': list(runtime.get_effective_allowed_chat_ids() or ()),
             'tools': [(t.name, t.annotations.readOnlyHint if t.annotations else None) for t in tools],
             'replies': replies,
             'entities': fake.entities,
@@ -99,7 +102,7 @@ class PinnedProfile(unittest.TestCase):
         self.cli = self.home / 'tg-aitool'
         (self.cli / '.venv/bin').mkdir(parents=True)
         (self.cli / '.venv/bin/python').symlink_to(sys.executable)
-        for name in ('tgai', 'lifecycle.py', 'access.py', 'account.py', 'verify_owner.py'):
+        for name in ('tgai', 'lifecycle.py', 'diagnostics.py', 'access.py', 'account.py', 'verify_owner.py'):
             shutil.copy(Path(__file__).with_name(name), self.cli)
         install_telegram(self.cli)
         self.base = self.home / '.config/tg-aitool'
@@ -140,6 +143,8 @@ class PinnedProfile(unittest.TestCase):
         self.assertTrue((self.home / 'checked').is_file())
         report = json.loads((self.home / 'report.json').read_text())
         self.assertEqual(report['transport'], 'http')
+        self.assertCountEqual(report['cli_ids'], [str(CHANNEL), '41'])
+        self.assertCountEqual(report['server_ids'], [CHANNEL, 41])
         self.assertCountEqual(report['tools'], [[name, True] for name in TOOLS])
         for chat in (CHANNEL, 41):
             reply = report['replies'][str(chat)]
