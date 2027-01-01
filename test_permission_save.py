@@ -82,6 +82,8 @@ class PermissionSave(unittest.TestCase):
         self.assertEqual(list(self.path.parent.iterdir()), [self.path])
 
     def test_cancel(self):
+        self.assertIsNone(self.menu(lambda: None, cancel=True))
+        self.assertFalse(self.path.exists())
         self.path.write_bytes(OLD)
         self.assertIsNone(self.menu(lambda: self.put(OTHER), cancel=True))
         self.assertEqual(self.path.read_bytes(), OTHER)
