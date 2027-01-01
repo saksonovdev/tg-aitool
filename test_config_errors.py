@@ -151,7 +151,7 @@ def TelegramClient(*args, **kwargs):
         (self.config.parent/'aitool.session').write_text('101')
         # This shell stub has no pane. test_stop exercises real /proc and tmux.
         with (self.cli.parent/'lifecycle.py').open('a') as out:
-            out.write("\ndef server_pane(server, lock): return '%1'\n")
+            out.write("\ndef server_pane(server, lock, *, deadline=None): return '%1'\n")
         with (self.cli.parent/'diagnostics.py').open('a') as out:
             out.write("\ndef check_port(): pass\ndef http_status(timeout): return 401\n")
         for cmd in ("config", "start", "_run"):

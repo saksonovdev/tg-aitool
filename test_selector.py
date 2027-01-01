@@ -72,8 +72,11 @@ class SelectorTests(TestCase):
             self.assertEqual(dest.read_text(), 'other')
 
     def test_restart_uses_selected_cli(self):
-        with mock.patch.object(updater,'slots',return_value=['v0.1.1-new',None]), mock.patch.object(updater.sp,'run',side_effect=RuntimeError) as run:
+        with (mock.patch.object(updater,'slots',return_value=['v0.1.1-new',None]),
+              mock.patch.object(updater.diagnostics, 'check_port') as port,
+              mock.patch.object(updater.sp,'run',side_effect=RuntimeError) as run):
             with self.assertRaises(RuntimeError):updater.start_checked()
+            port.assert_called_once_with()
             self.assertEqual(run.call_args.args[0][1],str(updater.STORE/'v0.1.1-new/tg-aitool/tgai'))
 
     def test_running_slot_does_not_use_source_record(self):

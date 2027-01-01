@@ -52,7 +52,7 @@ class StartReady(unittest.TestCase):
                 now += seconds
                 self.assertLess(now, 120, "unbounded readiness loop")
 
-            def running():
+            def running(*, deadline=None):
                 return started and not exited
 
             def tmux(argv, **kwargs):
@@ -72,7 +72,7 @@ class StartReady(unittest.TestCase):
                     self.fail(f"unexpected tmux operation: {cmd}")
                 return subprocess.CompletedProcess(argv, code, text, "")
 
-            def server_pane(server, lock):
+            def server_pane(server, lock, *, deadline=None):
                 self.assertEqual(server, CLI.parent / "telegram-mcp/.venv/bin/telegram-mcp")
                 self.assertEqual(lock, data / "lock")
                 if not running() or foreign or (replaced and '401' in evidence):
@@ -167,6 +167,43 @@ class StartReady(unittest.TestCase):
     def test_response_past_deadline(self):
         self.assertNotEqual(self.invoke(http_delay=60)[0], 0)
 
+    def test_slow_tmux_shares_deadline_before_and_after_http(self):
+        now = 0
+
+        def spend(seconds):
+            nonlocal now
+            now += seconds
+
+        def tmux(argv, timeout, **kwargs):
+            spend(min(1.9, timeout))
+            if timeout < 1.9:
+                raise subprocess.TimeoutExpired(argv, timeout)
+            return subprocess.CompletedProcess(argv, 0, 'tgai\n', '')
+
+        def slow_response(**kwargs):
+            spend(1.9)
+            return 401
+
+        with (patch.object(subprocess, 'run', tmux), patch.object(time, 'monotonic', lambda: now),
+              patch.object(time, 'sleep', spend), patch.object(diagnostics, 'http_status', slow_response)):
+            with self.assertRaises(diagnostics.StartupError):
+                diagnostics.wait_ready(None, None, timeout=3)
+            self.assertAlmostEqual(now, 3)
+            now = 0
+            with patch.object(lifecycle, 'wait_for_server', return_value='%1'):
+                with self.assertRaises(diagnostics.StartupError):
+                    diagnostics.wait_ready(None, None, timeout=3)
+            self.assertAlmostEqual(now, 3)
+
+    def test_recovery_refuses_an_existing_listener_before_cli(self):
+        occupied = diagnostics.StartupError('occupied')
+        with (patch.object(diagnostics, 'check_port', side_effect=occupied),
+              patch.object(subprocess, 'run') as command, patch.object(diagnostics, 'wait_ready') as wait):
+            with self.assertRaises(diagnostics.StartupError):
+                updater.start_checked(Path('previous/cli'))
+            command.assert_not_called()
+            wait.assert_not_called()
+
     def test_updater_checks_selected_and_recovery_process(self):
         with tempfile.TemporaryDirectory() as home:
             root = Path(home)
@@ -177,6 +214,7 @@ class StartReady(unittest.TestCase):
                       patch.object(updater, 'slots', return_value=['candidate', 'previous']),
                       patch.object(updater, 'active', return_value=selected),
                       patch.object(updater, 'LOCK', lock),
+                      patch.object(diagnostics, 'check_port') as port,
                       patch.object(subprocess, 'run') as command,
                       patch.object(lifecycle, 'running', return_value=True),
                       patch.object(lifecycle, 'server_pane', return_value='%1') as pane,
@@ -188,7 +226,9 @@ class StartReady(unittest.TestCase):
                             updater.start_checked(cli)
                     target = cli or selected
                     self.assertEqual(command.call_args.args[0][1:], [str(target/'tgai'), 'start'])
-                    pane.assert_called_with(target.parent/'telegram-mcp/.venv/bin/telegram-mcp', lock)
+                    port.assert_called_once_with()
+                    self.assertEqual(pane.call_args.args,
+                                     (target.parent/'telegram-mcp/.venv/bin/telegram-mcp', lock))
                     request.assert_called_once()
 
 

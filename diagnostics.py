@@ -80,13 +80,15 @@ def wait_ready(server, lock, timeout=20):
     """Share one deadline for the detached owner check, exec and anonymous HTTP."""
     end = time.monotonic() + timeout
     try:
-        pane = lifecycle.wait_for_server(server, lock, timeout)
+        pane = lifecycle.wait_for_server(server, lock, end)
         while (remaining := end - time.monotonic()) > 0:
             try:
                 status = http_status(timeout=min(2, remaining))
             except (OSError, http.client.HTTPException):
                 status = None
-            if lifecycle.server_pane(server, lock) != pane:
+            if time.monotonic() >= end:
+                break
+            if lifecycle.server_pane(server, lock, deadline=end) != pane:
                 raise StartupError('Панель MCP сменилась. Проверь tgai doctor.')
             if time.monotonic() >= end:
                 break

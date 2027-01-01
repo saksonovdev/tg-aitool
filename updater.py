@@ -289,6 +289,8 @@ def command(args):
 
 def start_checked(cli=None):
     cli = cli or active(slots()[0])
+    # A previous release may have no port check of its own.
+    diagnostics.check_port()
     # Allow for the account check in both start and the detached _run.
     sp.run([sys.executable,str(cli/'tgai'),'start'],check=True,timeout=50)
     # Older releases can also be started here during migration or recovery.

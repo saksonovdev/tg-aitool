@@ -7,9 +7,12 @@ import subprocess as sp
 import time
 
 
-def tmux(*args):
+def tmux(*args, deadline=None):
+    timeout = 2 if deadline is None else min(2, deadline - time.monotonic())
+    if timeout <= 0:
+        raise TimeoutError
     # tmux replaces tab separators in pane reports with '_' under plain LC_ALL=C.
-    return sp.run(['tmux', *args], text=True, capture_output=True, timeout=2, env=dict(os.environ, LC_ALL="C.UTF-8"))
+    return sp.run(['tmux', *args], text=True, capture_output=True, timeout=timeout, env=dict(os.environ, LC_ALL="C.UTF-8"))
 
 
 def session_state(result):
@@ -27,9 +30,9 @@ def session_state(result):
     return None
 
 
-def running():
+def running(*, deadline=None):
     try:
-        active = session_state(tmux('list-sessions', '-F', '#{session_name}'))
+        active = session_state(tmux('list-sessions', '-F', '#{session_name}', deadline=deadline))
     except (OSError, sp.SubprocessError, UnicodeError):
         active = None
     if active is None:
@@ -46,12 +49,13 @@ def unlocked(path):
         return True
 
 
-def server_pane(server, lock):
-    query = tmux('list-panes', '-a', '-F', '#{session_name}\t#{pane_id}\t#{pane_pid}\t#{pane_dead}\t#{pane_in_mode}')
+def server_pane(server, lock, *, deadline=None):
+    query = tmux('list-panes', '-a', '-F', '#{session_name}\t#{pane_id}\t#{pane_pid}\t#{pane_dead}\t#{pane_in_mode}',
+                 deadline=deadline)
     if query.returncode:
         raise SystemExit('Не удалось получить список панелей tmux.')
     panes = [line.split('\t') for line in query.stdout.splitlines() if line.startswith('tgai\t')]
-    if len(panes) != 1:
+    if len(panes) != 1 or len(panes[0]) != 5:
         raise SystemExit('Неоднозначная сессия tgai. Проверь панели: tmux list-panes -a')
     _, pane, pid, dead, mode = panes[0]
     if dead != '0' or mode != '0' or not pid.isdigit():
@@ -66,14 +70,13 @@ def server_pane(server, lock):
     return pane
 
 
-def wait_for_server(server, lock, timeout=15):
+def wait_for_server(server, lock, deadline):
     """The tmux pane starts as tgai _run, which can still fail its account check."""
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline and running():
+    while time.monotonic() < deadline and running(deadline=deadline):
         try:
-            return server_pane(server, lock)
+            return server_pane(server, lock, deadline=deadline)
         except (SystemExit, FileNotFoundError, ProcessLookupError):
-            time.sleep(.2)
+            time.sleep(min(.2, max(0, deadline - time.monotonic())))
     raise SystemExit('Запуск MCP не подтверждён. Проверь tgai doctor и аккаунт через tgai me.')
 
 
