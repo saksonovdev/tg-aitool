@@ -3,7 +3,8 @@
 | Задача | С чего начать |
 |---|---|
 | Подключить Telegram | [Установка и RikkaHub](../README.md#подключение-rikkahub) · [Диагностика](../README.md#диагностика) |
-| Проверить версию и права | [Изменения](../CHANGELOG.md) · [Шесть инструментов чтения](contracts.md) |
+| Проверить доступ в RikkaHub | [Шесть инструментов чтения](contracts.md) · [Пример чтения поста](contracts.md#чтение-поста-по-id) |
+| Сверить и обновить пару | [Версии CLI и сервера](../CHANGELOG.md) · [Переход на v0.1.2](../README.md#переход-на-v012) |
 | Разобраться в архитектуре | [Сервер и CLI](decisions/0001-mcp-server.md) · [Выбор установленной версии](decisions/0002-stable-runtime.md) |
 | Воспроизвести проблему | [Меню и остановка](iterations/0003-cli-tui-stability/README.md) · [Проверки на устройстве](iterations/0006-acceptance/README.md) |
 | Подготовить выпуск | [Установка](iterations/0005-bootstrap/README.md) · [Совместимость пары](iterations/0004-release/README.md) · [План](../ROADMAP.md) |
