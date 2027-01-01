@@ -135,6 +135,12 @@ def TelegramClient(*args, **kwargs):
         self.assertTrue(self.config.is_symlink())
         self.assertIn('tgai config', result.stderr)
         self.assertNotRegex(result.stderr, "Traceback|PRIVATE")
+        repair = self.invoke('config')
+        self.assertNotEqual(repair.returncode, 0)
+        self.assertIn('ссылк', repair.stderr)
+        self.assertNotRegex(repair.stderr, 'Traceback|PRIVATE')
+        self.assertFalse(self.config.exists())
+        self.assertTrue(self.config.is_symlink())
 
     def test_repair(self):
         self.config.write_text('{"PRIVATE":')

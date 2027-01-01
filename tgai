@@ -55,6 +55,8 @@ elif cmd=='config':
         if running():
             sys.exit('Сначала останови MCP: tgai stop')
         with lock() as guard:
+            if os.path.lexists(C) and not C.is_file():
+                sys.exit('Для config.json нужен обычный файл. Проверь путь и восстанови цель ссылки, если она повреждена.')
             if not C.exists():
                 with C.open('x') as out:
                     out.write('{"allowed_chat_ids": []}\n')
