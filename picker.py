@@ -8,9 +8,12 @@ from textual.widgets.option_list import Option
 
 
 class ChatList(OptionList):
+    def on_resize(self):
+        self.call_later(self.scroll_to_highlight)
+
     def option_visible(self, index):
         # Scrolling with a finger or wheel can leave the highlight off screen.
-        # Use the same rendered option metadata as a tap, including wrapped rows.
+        # Use the same rendered option metadata as a tap.
         area = self.scrollable_content_region.intersection(self.screen.region)
         return bool(area) and any(
             self.screen.get_style_at(area.x, y).meta.get('option') == index
@@ -51,6 +54,7 @@ class Picker(App):
     .tabs Button:focus { text-style: underline; }
     .tabs Button.current:focus { text-style: bold underline; }
     #chats { scrollbar-size-vertical: 1; scrollbar-background: #181825; scrollbar-color: #585b70; }
+    #chats.-editing { text-wrap: nowrap; text-overflow: ellipsis; }
     #tools { height: 2; }
     #tools Button { height: 2; border: none; padding: 0; min-width: 7; background: #45475a; }
     #reset { color: #f38ba8; }
@@ -136,7 +140,7 @@ class Picker(App):
             self.call_after_refresh(self.screen.set_focus, target, from_app_focus=True)
 
     def label(self, k):
-        text = Text(no_wrap=not self.review,overflow='ellipsis')
+        text = Text()
         for col, selected, original, color in [('R',self.chosen,self.old,'#a6e3a1'),('W',self.writes,self.before,'#fab387')]:
             on = k in selected
             if self.review:
@@ -186,6 +190,8 @@ class Picker(App):
     def refresh_list(self, position=0):
         q = self.search.value.strip().casefold()
         delta = self.changed()
+        # Textual converts Rich Text to Content; wrapping is a widget style.
+        self.chats.set_class(not self.review and not self.mode, '-editing')
         for bar in self.query('.tabs, #tools'): bar.display = not (self.review or self.mode)
         if self.mode:
             self.search.display=False

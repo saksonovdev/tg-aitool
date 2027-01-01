@@ -102,6 +102,51 @@ class SmallScreen(unittest.TestCase):
                 self.assertIsNone(app.return_value)
 
     @scenario
+    async def test_long_name_shares_one_line_with_both_flags(self):
+        rows = {k: name + ' abcdefghi' * 10 + ' tail' for k, name in ROWS.items()}
+        for size in SIZES:
+            with self.subTest(size=size):
+                app = Picker(rows, set())
+                async with app.run_test(size=size) as p:
+                    await p.pause()
+                    app.chats.scroll_to(y=2, animate=False)
+                    await p.pause()
+                    self.assertEqual(app.chats.scroll_offset.y, 2)
+                    self.assertNotIn('Chat01', app.chats.render_line(0).text)
+                    await p.press('r')
+                    self.assertFalse(app.chosen)
+                    x, y = self.row(app, 'Chat01', '[ ] [ ]')
+                    # The next row must be the second chat, including a real W box.
+                    self.assertIn('Chat02', app.chats.render_line(1).text)
+                    await p.click(offset=(x + 5, y + 1))
+                    self.row(app, 'Chat02', '[ ] [W]')
+                    self.assertEqual(app.writes, {2})
+                    await p.press('enter')
+                    self.line(app, app.chats, '+W')
+                    self.line(app, app.chats, 'tail (2)')
+                    await p.press('escape', 'escape')
+                self.assertIsNone(app.return_value)
+
+    @scenario
+    async def test_resize_keeps_end_of_list_in_view(self):
+        for size in ((40, 16), (32, 18)):
+            with self.subTest(size=size):
+                app = Picker(ROWS, set())
+                async with app.run_test(size=(48, 29)) as p:
+                    await p.press('end', 'r')
+                    self.row(app, 'Chat20', '[R] [ ]')
+                    await p.resize_terminal(*size)
+                    await p.pause()
+                    self.row(app, 'Chat20', '[R] [ ]')
+                    await p.press('w')
+                    self.row(app, 'Chat20', '[R] [W]')
+                    await p.resize_terminal(48, 29)
+                    await p.pause()
+                    self.row(app, 'Chat20', '[R] [W]')
+                    await p.press('enter', 'enter')
+                self.assertEqual(app.return_value, ({20}, {20}))
+
+    @scenario
     async def test_keep_typing_after_resize(self):
         app = Picker({1: 'Канал · Draw01'}, set())
         async with app.run_test(size=(40, 16)) as p:
