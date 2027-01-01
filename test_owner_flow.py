@@ -125,6 +125,8 @@ class OwnerFlow(unittest.TestCase):
         (cli/'sitecustomize.py').write_text(
             'import sys\nsys.stdin.isatty = sys.stdout.isatty = lambda: True\n')
         install_telegram(cli)
+        with (cli/'diagnostics.py').open('a') as out:
+            out.write("\nADDRESS = ('127.0.0.1', 0)\n")
         with (cli/'picker.py').open('a') as out:
             out.write(PICKER)
         for path, code in [(cli/'tmux', TMUX), (slot/'telegram-mcp/.venv/bin/telegram-mcp', MCP)]:

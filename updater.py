@@ -1,6 +1,5 @@
 """Manage private release slots without changing either working checkout."""
 import fcntl
-import http.client
 import json
 import os
 import re
@@ -8,12 +7,12 @@ import shutil
 import subprocess as sp
 import sys
 import tempfile
-import time
 import tomllib
 import venv
 from pathlib import Path
 from typing import NamedTuple
 
+import diagnostics
 import lifecycle
 
 ROOT = Path(__file__).resolve().parent
@@ -290,20 +289,12 @@ def command(args):
 
 def start_checked(cli=None):
     cli = cli or active(slots()[0])
+    # A previous release may have no port check of its own.
+    diagnostics.check_port()
     # Allow for the account check in both start and the detached _run.
-    sp.run([sys.executable,str(cli/'tgai'),'start'],check=True,timeout=40)
-    deadline=time.monotonic()+15
-    while time.monotonic()<deadline and lifecycle.running():
-        c=http.client.HTTPConnection('127.0.0.1',8765,timeout=1)
-        try:
-            c.request('POST','/mcp','{}',{'Content-Type':'application/json'})
-            if c.getresponse().status==401:
-                lifecycle.server_pane(cli.parent/'telegram-mcp/.venv/bin/telegram-mcp',LOCK)
-                return
-        except (OSError,http.client.HTTPException):pass
-        finally:c.close()
-        time.sleep(.3)
-    raise ValueError('MCP не прошёл проверку запуска')
+    sp.run([sys.executable,str(cli/'tgai'),'start'],check=True,timeout=50)
+    # Older releases can also be started here during migration or recovery.
+    diagnostics.wait_ready(cli.parent/'telegram-mcp/.venv/bin/telegram-mcp', LOCK)
 
 
 LOCK=Path.home()/'.config/tg-aitool/lock'
