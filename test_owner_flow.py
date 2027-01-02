@@ -236,7 +236,7 @@ class OwnerFlow(unittest.TestCase):
         self.launched(13)
         current = self.token.read_bytes()
         self.session.write_text('202')
-        for cmd in ('mcptoken', 'token', 'mcptoken renew'):
+        for cmd in ('mcptoken', 'mcptoken renew'):
             self.assertNotEqual(self.command(cmd), 0)
             self.assertTrue(current == self.token.read_bytes())
 

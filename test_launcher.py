@@ -64,6 +64,18 @@ class LauncherTests(unittest.TestCase):
             lines = self.calls.read_text(encoding='utf-8').splitlines()
             self.assertEqual([json.loads(line) for line in lines], expected)
 
+    def test_forwards_retired_command_names_without_stubs(self):
+        self.install(self.store / NEXT)
+        self.select(NEXT)
+        names = ('token', 'attach', 'bridge', 'rollback')
+        for name in names:
+            with self.subTest(command=name):
+                result = self.launch(name)
+                self.assertEqual(result.returncode, 0, result)
+                self.assertNotIn('Команда удалена', result.stdout + result.stderr)
+        rows = [json.loads(line) for line in self.calls.read_text(encoding='utf-8').splitlines()]
+        self.assertEqual(rows, [[NEXT, [name]] for name in names])
+
     def test_invalid_json(self):
         self.install(self.store / FIRST)
         self.state.write_text('["v0.1.1-test",', encoding='utf-8')

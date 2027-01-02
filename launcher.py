@@ -35,9 +35,6 @@ def selected(store):
 
 
 if __name__ == '__main__':
-    if sys.argv[1:2] in (['bridge'], ['rollback'], ['attach']):
-        print('Команда удалена. См. tgai help', file=sys.stderr)
-        sys.exit(2)
     try:
         target = selected(Path.home().resolve()/'.local/share/tgai')
         os.execv(sys.executable, [sys.executable, '-E', '-s', str(target), *sys.argv[1:]])

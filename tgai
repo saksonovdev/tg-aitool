@@ -17,7 +17,7 @@ if cmd in ('help','-h','--help'):
   Диалоги   chats · channels · groups · folders
   Доступ    permissions · config · mcptoken [renew]
   Сервис    start · status · stop
-  Система   version [--verbose] · update [--check] · doctor
+  Система   version [--verbose] · update [--check] · doctor · uninstall [--purge]
 Сессия tmux: tgai status · проверка MCP: tgai doctor
 tgai start ждёт процесс MCP и ответ HTTP 401 без токена
 В MCP семь инструментов чтения, включая get_message_by_url.
@@ -28,9 +28,6 @@ tgai start ждёт процесс MCP и ответ HTTP 401 без токен�
 Исправить config.json: tgai config
 Новый аккаунт или переход со старого формата: tgai permissions, затем обнови токен в клиентах.""")
     sys.exit()
-if cmd in ('attach','rollback','bridge'):
-    print('Команда удалена. См. tgai help',file=sys.stderr)
-    sys.exit(2)
 if cmd=='doctor' or sys.argv[1:]==['version','--verbose']:
     import diagnostics, updater
     try:
@@ -57,6 +54,17 @@ if (P/'updater.py').exists() and P.parent.parent != Path.home()/'.local/share/tg
     if selected!=P:
         os.execv(sys.executable,[sys.executable,str(selected/'tgai'),*sys.argv[1:]])
 import lifecycle
+if cmd=='uninstall':
+    import uninstall
+    try:
+        uninstall.command(sys.argv[2:], P)
+    except uninstall.UninstallError as exc:
+        sys.exit(f'Удаление отменено: {exc}')
+    except OSError as exc:
+        sys.exit(f'Удаление отменено: не удалось выполнить операцию ({type(exc).__name__})')
+    except (KeyboardInterrupt, EOFError):
+        print('Отменено')
+    sys.exit()
 if cmd=='status':
     state = 'tmux активен · проверь MCP: tgai doctor' if lifecycle.running() else 'остановлен'
     print('tgai:', state, '| auth.json:',A.is_file(),'| aitool.session:',S.is_file())
@@ -86,7 +94,7 @@ elif cmd=='config':
         sys.exit('Не удалось открыть настройки. Проверь tmux и редактор: ' + type(exc).__name__)
     except KeyboardInterrupt:
         sys.exit('Редактирование прервано.')
-elif cmd in ('mcptoken','token'):
+elif cmd=='mcptoken':
     from access import ConfigError, load_config
     from account import token, verify_owner
     if sys.argv[2:] not in ([],['renew']):sys.exit('Использование: tgai mcptoken [renew]')

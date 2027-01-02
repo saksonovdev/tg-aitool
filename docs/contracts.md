@@ -2,7 +2,7 @@
 
 ## Команды CLI в v0.2.0
 
-У каждой команды одно публичное имя из `tgai help`: `help`, `login`, `logout`, `auth [set]`, `me`, `sessions`, `chats`, `channels`, `groups`, `folders`, `permissions`, `config`, `mcptoken [renew]`, `start`, `status`, `stop`, `version [--verbose]`, `update [--check]`, `doctor`. `-h` и `--help` — обычные варианты справки. `_run` остаётся внутренним вызовом для tmux.
+У каждой команды одно публичное имя из `tgai help`: `help`, `login`, `logout`, `auth [set]`, `me`, `sessions`, `chats`, `channels`, `groups`, `folders`, `permissions`, `config`, `mcptoken [renew]`, `start`, `status`, `stop`, `version [--verbose]`, `update [--check]`, `doctor`, `uninstall [--purge]`. `-h` и `--help` — обычные варианты справки. `_run` остаётся внутренним вызовом для tmux.
 
 В v0.2.0 из `tgai` и шаблона нового загрузчика удалены скрытый алиас `token`, остаточные ветки `attach`, `bridge` и ручного `rollback`, а также общий текст «Команда удалена». Для CLI v0.2.0 `tgai token`, `tgai attach`, `tgai bridge` и `tgai rollback` — обычные неизвестные команды: общий ответ `Неизвестная команда. См. tgai help` в stderr и код возврата 1. Они не выводят заголовок, не запускают Telegram, Bridge, tmux или изменение прав. Негативный пример: при наличии `token` и `auth.json` вызов `tgai token` не должен показать `Authorization: Bearer` или сообщение старого алиаса.
 

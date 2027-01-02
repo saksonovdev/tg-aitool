@@ -1,15 +1,77 @@
 """Install the small selector. Never modify a foreign launcher or a release slot."""
+import ast
 import os
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
 
+TEMPLATE = Path(__file__).with_name('launcher.py')
+SOURCE_MARKER = 'SOURCE = None  # bootstrap fills only this literal'
+LEGACY_STUB = (
+    "    if sys.argv[1:2] in (['bridge'], ['rollback'], ['attach']):\n"
+    "        print('Команда удалена. См. tgai help', file=sys.stderr)\n"
+    "        sys.exit(2)\n"
+)
+OLD_WRAPPER = ('#!/data/data/com.termux/files/usr/bin/python\nimport os,sys\n'
+               'p=os.path.expanduser("~/devel/projects/gh/saksonovdev/tg-aitool/tgai")\n'
+               'os.execv(sys.executable,[sys.executable,p,*sys.argv[1:]])\n').encode()
+
+
+def _templates():
+    template = TEMPLATE.read_text(encoding='utf-8')
+    legacy = template.replace("if __name__ == '__main__':\n    try:",
+                              "if __name__ == '__main__':\n" + LEGACY_STUB + "    try:")
+    return template, legacy
+
+
+def _render(template, cli):
+    return template.replace(SOURCE_MARKER, 'SOURCE = '+repr(str(cli))).encode()
+
+
 def payload(cli):
     # A v0.1.0 source has no template; use the one shipped with this installer.
-    template = Path(__file__).with_name('launcher.py').read_text()
-    return template.replace('SOURCE = None  # bootstrap fills only this literal',
-                            'SOURCE = '+repr(str(cli))).encode()
+    return _render(_templates()[0], cli)
+
+
+def parse_payload(data):
+    """Return the absolute source path from a recognized launcher payload."""
+    if isinstance(data, bytes):
+        try:
+            data = data.decode('utf-8')
+        except UnicodeDecodeError as error:
+            raise ValueError('Launcher is not UTF-8') from error
+    if not isinstance(data, str):
+        raise ValueError('Launcher is not text')
+    for template in _templates():
+        if template.count(SOURCE_MARKER) != 1:
+            continue
+        prefix, suffix = template.split(SOURCE_MARKER)
+        if not (data.startswith(prefix) and data.endswith(suffix)):
+            continue
+        middle = data[len(prefix):len(data)-len(suffix)]
+        if not middle.startswith('SOURCE = ') or '\n' in middle or '\r' in middle:
+            continue
+        try:
+            source = ast.literal_eval(middle[len('SOURCE = '):])
+        except (SyntaxError, ValueError):
+            continue
+        if source is None:
+            continue
+        if isinstance(source, str) and source and Path(source).is_absolute():
+            return source
+    raise ValueError('Unknown tgai launcher')
+
+
+def legacy_owned(data):
+    """Recognize the v0.1.0 wrapper or a launcher written by v0.1.1-v0.1.3."""
+    if data == OLD_WRAPPER:
+        return True
+    try:
+        parse_payload(data)
+        return True
+    except ValueError:
+        return False
 
 
 def owned(cli,dest):
@@ -17,12 +79,10 @@ def owned(cli,dest):
         return dest.resolve() == cli.resolve() / 'tgai'
     if not dest.is_file() or dest.stat().st_size>65536:
         return False
-    old = ('#!/data/data/com.termux/files/usr/bin/python\nimport os,sys\n'
-           'p=os.path.expanduser("~/devel/projects/gh/saksonovdev/tg-aitool/tgai")\n'
-           'os.execv(sys.executable,[sys.executable,p,*sys.argv[1:]])\n')
-    if cli == Path.home()/'devel/projects/gh/saksonovdev/tg-aitool' and dest.read_bytes()==old.encode():
+    data = dest.read_bytes()
+    if cli == Path.home()/'devel/projects/gh/saksonovdev/tg-aitool' and data == OLD_WRAPPER:
         return True
-    return dest.read_bytes()==payload(cli)
+    return any(data == _render(template, cli) for template in _templates())
 
 
 def backup_for(dest):

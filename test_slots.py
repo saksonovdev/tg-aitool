@@ -31,7 +31,7 @@ class SlotTests(TestCase):
         with mock.patch.object(u,'stage',return_value='v0.2.0-test'):
             u.command(['update'])
         self.assertEqual(u.slots(),['v0.2.0-test',None])
-        with self.assertRaises(ValueError):u.command(['rollback'])
+        with self.assertRaises(ValueError):u.command(['unknown'])
         self.assertEqual(u.slots(),['v0.2.0-test',None])
 
     def test_invalid_paths(self):
