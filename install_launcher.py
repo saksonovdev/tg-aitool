@@ -1,5 +1,6 @@
 """Install the small selector. Never modify a foreign launcher or a release slot."""
 import ast
+import functools
 import os
 import tempfile
 from dataclasses import dataclass, field
@@ -16,8 +17,10 @@ LEGACY_STUB = (
 OLD_WRAPPER = ('#!/data/data/com.termux/files/usr/bin/python\nimport os,sys\n'
                'p=os.path.expanduser("~/devel/projects/gh/saksonovdev/tg-aitool/tgai")\n'
                'os.execv(sys.executable,[sys.executable,p,*sys.argv[1:]])\n').encode()
+OLD_WRAPPER_SOURCE = Path('devel/projects/gh/saksonovdev/tg-aitool')
 
 
+@functools.lru_cache(maxsize=1)
 def _templates():
     template = TEMPLATE.read_text(encoding='utf-8')
     legacy = template.replace("if __name__ == '__main__':\n    try:",
@@ -81,7 +84,7 @@ def owned(cli,dest):
     if not dest.is_file() or dest.stat().st_size>65536:
         return False
     data = dest.read_bytes()
-    if cli == Path.home()/'devel/projects/gh/saksonovdev/tg-aitool' and data == OLD_WRAPPER:
+    if cli == Path.home()/OLD_WRAPPER_SOURCE and data == OLD_WRAPPER:
         return True
     return any(data == _render(template, cli) for template in _templates())
 

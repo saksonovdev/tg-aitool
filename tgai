@@ -49,7 +49,7 @@ if cmd in ('version','update'):
     except (ValueError,OSError,sp.SubprocessError) as err:
         sys.exit(f'Ошибка: {err}')
     sys.exit()
-if (P/'updater.py').exists() and P.parent.parent != Path.home()/'.local/share/tgai':
+if (P/'updater.py').exists() and P.parent.parent != Path.home()/'.local/share/tgai' and cmd!='uninstall':
     import updater
     selected=updater.active(updater.slots()[0])
     if selected!=P:

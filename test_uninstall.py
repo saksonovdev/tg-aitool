@@ -11,6 +11,7 @@ import tempfile
 import termios
 import time
 import unittest
+from unittest.mock import patch
 
 import install_launcher
 
@@ -32,6 +33,7 @@ class UninstallBase(unittest.TestCase):
         self.source.mkdir(parents=True)
         for name in MODULES:
             shutil.copyfile(ROOT / name, self.source / name)
+        (self.source / 'tgai').chmod(0o700)
         for name, content in (
             ('VERSION', '0.2.0\n'),
             ('bootstrap.py', '# fixture\n'),
@@ -159,6 +161,12 @@ class UninstallBase(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.count('uninstall [--purge]'), 1)
 
+    def test_legacy_launcher_template_matches_v012(self):
+        import hashlib
+        _, legacy = install_launcher._templates()
+        self.assertEqual(hashlib.sha256(legacy.encode()).hexdigest(),
+                         'f9a3800debd72b77861b93334a6fab9ec60c8b5c2a21150635b0f426a66a9226')
+
     def test_noninteractive_and_invalid_arguments_do_nothing(self):
         plain = self.run_plain(['uninstall'])
         self.assertNotEqual(plain.returncode, 0)
@@ -274,6 +282,99 @@ class UninstallBase(unittest.TestCase):
         self.assertNotIn('[да/N]', output)
         self.assert_unchanged()
 
+    def test_foreign_backup_symlink_refused(self):
+        target = self.home / 'other/tg-aitool/tgai'
+        target.parent.mkdir(parents=True)
+        target.write_text('other')
+        backup = self.bin / 'tgai.before-stable'
+        backup.symlink_to(target)
+        code, output = self.run_pty(['uninstall'])
+        self.assertNotEqual(code, 0)
+        self.assertIn('указывает на посторонний файл', output)
+        self.assertTrue(backup.is_symlink())
+        self.assertEqual(target.read_text(), 'other')
+        self.assert_unchanged()
+
+    def test_broken_server_pyproject_refused(self):
+        (self.server / 'pyproject.toml').write_text('project = "notatable"\n')
+        code, output = self.run_pty(['uninstall'])
+        self.assertNotEqual(code, 0)
+        self.assertIn('не является исходной копией telegram-mcp', output)
+        self.assertNotIn('Traceback', output)
+        self.assertTrue(self.launcher.is_file())
+        self.assertTrue((self.source_env / 'marker').is_file())
+
+    def test_symlink_session_lock_refused_without_touching_target(self):
+        victim = self.home / 'victim-lock-new'
+        (self.config / 'lock').symlink_to(victim)
+        code, output = self.run_pty(['uninstall'], ['да'])
+        self.assertNotEqual(code, 0)
+        self.assertIn('Блокировка сессии', output)
+        self.assertNotIn('[да/N]', output)
+        self.assertFalse(victim.exists())
+        self.assertTrue((self.config / 'lock').is_symlink())
+        self.assert_unchanged()
+
+    def test_legacy_symlink_launcher_removes_only_link(self):
+        self.launcher.unlink()
+        self.launcher.symlink_to(self.source / 'tgai')
+        code, output = self.run_pty(['uninstall'], ['да'])
+        self.assertEqual(code, 0, output)
+        self.assertFalse(os.path.lexists(self.launcher))
+        self.assertTrue((self.source / 'tgai').is_file())
+        self.assertFalse(os.path.lexists(self.config))
+        self.assertFalse(os.path.lexists(self.store))
+
+    def test_old_wrapper_launcher_recognized_at_default_source(self):
+        default = self.home / 'devel/projects/gh/saksonovdev/tg-aitool'
+        default.parent.mkdir(parents=True)
+        shutil.move(str(self.source), str(default))
+        shutil.move(str(self.server), str(default.parent / 'telegram-mcp'))
+        self.source = default
+        self.server = default.parent / 'telegram-mcp'
+        self.source_env = default / '.venv'
+        self.server_env = self.server / '.venv'
+        self.launcher.write_bytes(install_launcher.OLD_WRAPPER)
+        with patch.dict(os.environ, {'HOME': str(self.home)}):
+            self.assertTrue(install_launcher.owned(self.source, self.launcher))
+        code, output = self.run_pty(['uninstall'], ['да'])
+        self.assertEqual(code, 0, output)
+        self.assertFalse(os.path.lexists(self.launcher))
+        self.assertTrue((self.source / 'tgai').is_file())
+        self.assertFalse(os.path.lexists(self.source_env))
+
+    def test_corrupt_slots_direct_uninstall_does_not_traceback(self):
+        (self.store / 'slots.json').write_text('not json')
+        code, output = self.run_pty(
+            command=[sys.executable, str(self.source / 'tgai'), 'uninstall'], answers=['да'])
+        self.assertEqual(code, 0, output)
+        self.assertFalse(os.path.lexists(self.store))
+        self.assertFalse(os.path.lexists(self.launcher))
+        self.assertTrue((self.source / 'tgai').is_file())
+
+    def test_partial_purge_failure_keeps_launcher_for_retry(self):
+        locked = self.config / 'locked'
+        locked.mkdir()
+        (locked / 'file').write_text('keep')
+        locked.chmod(0o500)
+        def restore():
+            if locked.exists():
+                locked.chmod(0o700)
+        self.addCleanup(restore)
+        code, output = self.run_pty(['uninstall', '--purge'], ['да', 'да'])
+        self.assertNotEqual(code, 0)
+        self.assertIn('Каталог настроек', output)
+        self.assertTrue((self.source / 'tgai').is_file())
+        self.assertTrue((self.server / 'pyproject.toml').is_file())
+        self.assertTrue(self.launcher.is_file())
+        locked.chmod(0o700)
+        code, output = self.run_pty(['uninstall', '--purge'], ['да', 'да'])
+        self.assertEqual(code, 0, output)
+        self.assertFalse(os.path.lexists(self.launcher))
+        self.assertFalse(os.path.lexists(self.source))
+        self.assertFalse(os.path.lexists(self.config))
+        self.assertFalse(os.path.lexists(self.store))
+
     def test_declining_in_clean_home_does_not_create_config_directory(self):
         shutil.rmtree(self.config)
         plain = self.run_plain(['uninstall'])
@@ -352,6 +453,10 @@ class UninstallBase(unittest.TestCase):
         (self.source / 'lifecycle.py').write_text(
             'import os\nfrom pathlib import Path\n'
             'def stop(server, lock):\n'
+            '    home = Path(os.environ["HOME"])\n'
+            '    assert (home / ".config/tg-aitool/token").is_file()\n'
+            '    assert (home / "tgai-020/tg-aitool/tgai").is_file()\n'
+            '    assert (home / "tgai-020/tg-aitool/.venv/marker").is_file()\n'
             '    Path(os.environ["HOME"], "stop-called").write_text(str(server) + "\\n" + str(lock))\n'
         )
         code, output = self.run_pty(['uninstall'], ['да'])

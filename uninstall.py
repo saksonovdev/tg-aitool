@@ -27,6 +27,7 @@ class Plan:
     backup: Path
     cli_root: Path
     launcher_data: bytes
+    launcher_kind: str
     backup_kind: str | None
 
 
@@ -60,6 +61,16 @@ def _file(path, label):
         _fail(f'{label} должен быть обычным файлом: {path}')
 
 
+def _check_lock(path, label):
+    if not os.path.lexists(path):
+        return
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode):
+        _fail(f'{label} должен быть обычным файлом: {path}')
+    if path.resolve() != path:
+        _fail(f'{label} содержит символическую ссылку: {path}')
+
+
 def _find_launcher(cli_root):
     current = cli_root / 'tgai'
     candidates = []
@@ -78,20 +89,35 @@ def _find_launcher(cli_root):
         seen.add(candidate)
         if not os.path.lexists(candidate):
             continue
-        try:
-            if os.path.samefile(candidate, current):
-                continue
-        except OSError:
-            pass
-        if candidate.is_symlink() or not candidate.is_file():
+        if candidate == current:
+            continue
+        if candidate.is_symlink():
+            try:
+                target = candidate.resolve(strict=True)
+                expected = current.resolve(strict=True)
+            except OSError:
+                _fail(f'Команда tgai не принадлежит установке: {candidate}')
+            if target != expected:
+                _fail(f'Команда tgai не принадлежит установке: {candidate}')
+            return candidate, str(cli_root), 'symlink'
+        if not candidate.is_file():
             _fail(f'Команда tgai не принадлежит установке: {candidate}')
         try:
             if candidate.stat().st_size > 65536:
                 raise ValueError('launcher too large')
-            source = install_launcher.parse_payload(candidate.read_bytes())
-        except (OSError, ValueError):
+            data = candidate.read_bytes()
+        except OSError:
             _fail(f'Команда tgai не принадлежит установке: {candidate}')
-        return candidate, source
+        try:
+            source = install_launcher.parse_payload(data)
+        except ValueError:
+            if data == install_launcher.OLD_WRAPPER:
+                default = (Path.home() / install_launcher.OLD_WRAPPER_SOURCE).resolve()
+                if cli_root != default:
+                    _fail(f'Команда tgai не принадлежит установке: {candidate}')
+                return candidate, str(default), 'wrapper'
+            _fail(f'Команда tgai не принадлежит установке: {candidate}')
+        return candidate, source, 'payload'
     _fail('Не найден установленный загрузчик tgai. Запусти установленную команду tgai.')
 
 
@@ -103,7 +129,7 @@ def _check_server(server):
         project = tomllib.loads(pyproject.read_text(encoding='utf-8')).get('project', {})
     except (OSError, UnicodeError, tomllib.TOMLDecodeError) as error:
         raise UninstallError(f'Не удалось проверить исходную копию telegram-mcp: {server}') from error
-    if project.get('name') != 'telegram-mcp' or not (server / '.git').exists():
+    if not isinstance(project, dict) or project.get('name') != 'telegram-mcp' or not (server / '.git').exists():
         _fail(f'Каталог не является исходной копией telegram-mcp: {server}')
     _optional_dir(server / '.venv', 'Окружение исходной копии MCP')
 
@@ -118,7 +144,7 @@ def _backup_kind(backup, source):
             target = backup.parent / target
         target = Path(os.path.normpath(str(target)))
         expected = Path(os.path.normpath(str(source / 'tgai')))
-        if target != expected and not (target.name == 'tgai' and target.parent.name == 'tg-aitool'):
+        if target != expected:
             _fail(f'Резервная копия tgai.before-stable указывает на посторонний файл: {backup}')
         return 'symlink'
     if not stat.S_ISREG(info.st_mode) or info.st_size > 65536:
@@ -137,7 +163,7 @@ def build_plan(cli_root):
     config = home / '.config/tg-aitool'
     store = home / '.local/share/tgai'
     cli_root = Path(cli_root).resolve()
-    launcher, raw_source = _find_launcher(cli_root)
+    launcher, raw_source, launcher_kind = _find_launcher(cli_root)
     source = Path(raw_source)
     if raw_source is None or not source.is_absolute():
         _fail('Загрузчик не содержит путь исходной пары')
@@ -146,6 +172,8 @@ def build_plan(cli_root):
         _fail(f'Неожиданный путь исходной пары: {source}')
     _real_dir(config, 'Каталог настроек')
     _real_dir(store, 'Каталог слотов')
+    _check_lock(config / 'lock', 'Блокировка сессии')
+    _check_lock(config / 'update.lock', 'Блокировка обновления')
     server = source.parent / 'telegram-mcp'
     if not (cli_root == source or cli_root.is_relative_to(store)):
         _fail('Запусти установленную команду tgai, а не копию из другого каталога')
@@ -164,24 +192,49 @@ def build_plan(cli_root):
         data = launcher.read_bytes()
     except OSError as error:
         raise UninstallError(f'Не удалось прочитать загрузчик tgai: {launcher}') from error
-    return Plan(launcher, source, server, config, store, backup, cli_root, data, kind)
+    return Plan(launcher, source, server, config, store, backup, cli_root, data, launcher_kind, kind)
 
 
-def _verify(plan):
+def _verify_launcher(plan):
     try:
-        data = plan.launcher.read_bytes()
+        if plan.launcher.is_symlink():
+            data = None
+            if plan.launcher_kind != 'symlink':
+                _fail(f'Загрузчик tgai изменился: {plan.launcher}')
+            try:
+                target = plan.launcher.resolve(strict=True)
+                expected = (plan.source / 'tgai').resolve(strict=True)
+            except OSError as error:
+                raise UninstallError(f'Загрузчик tgai изменился: {plan.launcher}') from error
+            if target != expected:
+                _fail(f'Загрузчик tgai изменился: {plan.launcher}')
+            data = plan.launcher.read_bytes()
+        else:
+            if plan.launcher_kind == 'symlink':
+                _fail(f'Загрузчик tgai изменился: {plan.launcher}')
+            data = plan.launcher.read_bytes()
     except OSError as error:
         raise UninstallError(f'Загрузчик tgai изменился: {plan.launcher}') from error
     if data != plan.launcher_data:
         _fail(f'Загрузчик tgai изменился: {plan.launcher}')
-    try:
-        source = install_launcher.parse_payload(data)
-    except ValueError as error:
-        raise UninstallError(f'Загрузчик tgai изменился: {plan.launcher}') from error
-    if Path(source) != plan.source:
-        _fail(f'Загрузчик tgai изменился: {plan.launcher}')
+    if plan.launcher_kind == 'wrapper':
+        if data != install_launcher.OLD_WRAPPER:
+            _fail(f'Загрузчик tgai изменился: {plan.launcher}')
+    elif plan.launcher_kind == 'payload':
+        try:
+            source = install_launcher.parse_payload(data)
+        except ValueError as error:
+            raise UninstallError(f'Загрузчик tgai изменился: {plan.launcher}') from error
+        if Path(source) != plan.source:
+            _fail(f'Загрузчик tgai изменился: {plan.launcher}')
+
+
+def _verify(plan):
+    _verify_launcher(plan)
     _real_dir(plan.config, 'Каталог настроек')
     _real_dir(plan.store, 'Каталог слотов')
+    _check_lock(plan.config / 'lock', 'Блокировка сессии')
+    _check_lock(plan.config / 'update.lock', 'Блокировка обновления')
     if os.path.lexists(plan.source):
         _real_dir(plan.source, 'Исходная копия tg-aitool')
         for name in ('tgai', 'VERSION', 'bootstrap.py'):
@@ -287,24 +340,16 @@ def command(args, cli_root):
     update_lock = plan.config / 'update.lock'
     session_lock = plan.config / 'lock'
     guards = []
-    created = []
-    success = False
     try:
-        created_install = not os.path.lexists(install_lock)
         install_guard = _lock(install_lock, 'Идёт установка tgai. Повтори после её завершения.')
         guards.append(install_guard)
-        if created_install:
-            created.append(install_lock)
         if not os.path.lexists(plan.config):
             try:
                 plan.config.mkdir(mode=0o700, parents=True)
             except OSError as error:
                 raise UninstallError(f'Не удалось подготовить каталог настроек: {plan.config}') from error
-        created_update = not os.path.lexists(update_lock)
         update_guard = _lock(update_lock, 'Идёт обновление tgai. Повтори после его завершения.')
         guards.append(update_guard)
-        if created_update:
-            created.append(update_lock)
         _verify(plan)
         lifecycle.stop(plan.cli_root.parent / 'telegram-mcp/.venv/bin/telegram-mcp',
                        plan.config / 'lock')
@@ -334,17 +379,9 @@ def command(args, cli_root):
                 install_lock.unlink()
         except OSError:
             pass
-        success = True
     finally:
         for guard in reversed(guards):
             guard.close()
-        if not success:
-            for path in reversed(created):
-                try:
-                    if os.path.lexists(path) and not path.is_symlink() and path.is_file():
-                        path.unlink()
-                except OSError:
-                    pass
     print('Установка tgai удалена.')
     if purge:
         print('Исходные копии и окружения удалены.')
@@ -355,11 +392,6 @@ def command(args, cli_root):
 
 def _verify_launcher_for_removal(plan):
     """The config/store were just removed; recheck the command and backup before unlinking."""
-    try:
-        data = plan.launcher.read_bytes()
-    except OSError as error:
-        raise UninstallError(f'Загрузчик tgai изменился: {plan.launcher}') from error
-    if data != plan.launcher_data:
-        _fail(f'Загрузчик tgai изменился: {plan.launcher}')
+    _verify_launcher(plan)
     if _backup_kind(plan.backup, plan.source) != plan.backup_kind:
         _fail(f'Резервная копия tgai.before-stable изменилась: {plan.backup}')
