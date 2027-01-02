@@ -2,10 +2,11 @@
 import os,sys,subprocess as sp,json,fcntl,shlex
 from pathlib import Path
 os.umask(0o077)
-D=Path.home()/'.config/tg-aitool'; D.mkdir(mode=0o700,parents=True,exist_ok=True)
+D=Path.home()/'.config/tg-aitool'
 P=Path(__file__).resolve().parent; U=P.parent/'telegram-mcp'
 C=D/'config.json'; T=D/'token'; A=D/'auth.json'; S=D/'aitool.session'
 cmd=sys.argv[1] if len(sys.argv)>1 else 'help'
+if cmd!='uninstall': D.mkdir(mode=0o700,parents=True,exist_ok=True)
 def lock():
     f=(D/'lock').open('a');
     try:fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)

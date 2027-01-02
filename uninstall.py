@@ -313,6 +313,9 @@ def command(args, cli_root):
         _verify(plan)
         _remove_tree(plan.source / '.venv', 'Окружение исходной копии CLI')
         _remove_tree(plan.server / '.venv', 'Окружение исходной копии MCP')
+        _remove_tree(plan.store, 'Каталог слотов')
+        _remove_tree(plan.config, 'Каталог настроек')
+        _verify_launcher_for_removal(plan)
         if purge:
             parent = plan.source.parent
             for path, label in ((plan.source, 'Исходная копия tg-aitool'),
@@ -324,9 +327,6 @@ def command(args, cli_root):
                     parent.rmdir()
                 except OSError:
                     pass
-        _remove_tree(plan.store, 'Каталог слотов')
-        _remove_tree(plan.config, 'Каталог настроек')
-        _verify_launcher_for_removal(plan)
         _remove_file(plan.backup, 'Резервную копию tgai.before-stable')
         _remove_file(plan.launcher, 'Загрузчик tgai')
         try:

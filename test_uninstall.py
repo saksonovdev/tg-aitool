@@ -274,6 +274,28 @@ class UninstallBase(unittest.TestCase):
         self.assertNotIn('[да/N]', output)
         self.assert_unchanged()
 
+    def test_declining_in_clean_home_does_not_create_config_directory(self):
+        shutil.rmtree(self.config)
+        plain = self.run_plain(['uninstall'])
+        self.assertNotEqual(plain.returncode, 0)
+        self.assertFalse(os.path.lexists(self.config))
+        code, output = self.run_pty(['uninstall'], ['n'])
+        self.assertEqual(code, 0, output)
+        self.assertFalse(os.path.lexists(self.config))
+        self.assertFalse((self.home / 'tmux-called').exists())
+
+    def test_broken_config_symlink_refused_without_changes(self):
+        victim = self.home / 'missing-config-target'
+        shutil.rmtree(self.config)
+        self.config.symlink_to(victim, target_is_directory=True)
+        code, output = self.run_pty(['uninstall'])
+        self.assertNotEqual(code, 0)
+        self.assertIn('обычным каталогом', output)
+        self.assertTrue(self.config.is_symlink())
+        self.assertFalse(victim.exists())
+        self.assertTrue((self.store / 'v0.2.0-test/tg-aitool/marker').is_file())
+        self.assertTrue((self.source_env / 'marker').is_file())
+
     def test_symlink_config_refused_without_changing_target(self):
         victim = self.home / 'victim'
         victim.mkdir()
