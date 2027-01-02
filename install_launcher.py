@@ -58,7 +58,8 @@ def parse_payload(data):
             continue
         if source is None:
             continue
-        if isinstance(source, str) and source and Path(source).is_absolute():
+        if (isinstance(source, str) and source and '\x00' not in source
+                and Path(source).is_absolute()):
             return source
     raise ValueError('Unknown tgai launcher')
 

@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import fcntl
 import os
 from pathlib import Path
+import shlex
 import shutil
 import stat
 import sys
@@ -85,6 +86,8 @@ def _find_launcher(cli_root):
         if candidate.is_symlink() or not candidate.is_file():
             _fail(f'Команда tgai не принадлежит установке: {candidate}')
         try:
+            if candidate.stat().st_size > 65536:
+                raise ValueError('launcher too large')
             source = install_launcher.parse_payload(candidate.read_bytes())
         except (OSError, ValueError):
             _fail(f'Команда tgai не принадлежит установке: {candidate}')
@@ -138,7 +141,8 @@ def build_plan(cli_root):
     source = Path(raw_source)
     if raw_source is None or not source.is_absolute():
         _fail('Загрузчик не содержит путь исходной пары')
-    if source.name in ('', '.', '..') or source == Path('/') or source == home:
+    if (source.name in ('', '.', '..') or source == Path('/') or source == home
+            or os.path.normpath(str(source)) != str(source)):
         _fail(f'Неожиданный путь исходной пары: {source}')
     _real_dir(config, 'Каталог настроек')
     _real_dir(store, 'Каталог слотов')
@@ -345,7 +349,8 @@ def command(args, cli_root):
     if purge:
         print('Исходные копии и окружения удалены.')
     elif os.path.lexists(plan.source):
-        print('Исходные копии сохранены. Для повторной установки: cd', plan.source, '&& bash install.sh')
+        print('Исходные копии сохранены. Для повторной установки: cd',
+              shlex.quote(str(plan.source)), '&& bash install.sh')
 
 
 def _verify_launcher_for_removal(plan):
