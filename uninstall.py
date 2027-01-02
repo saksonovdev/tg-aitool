@@ -91,6 +91,12 @@ def _find_launcher(cli_root):
             continue
         if candidate == current:
             continue
+        if not candidate.is_symlink():
+            try:
+                if os.path.samefile(candidate, current):
+                    continue
+            except OSError:
+                pass
         if candidate.is_symlink():
             try:
                 target = candidate.resolve(strict=True)
@@ -363,8 +369,8 @@ def command(args, cli_root):
         _verify_launcher_for_removal(plan)
         if purge:
             parent = plan.source.parent
-            for path, label in ((plan.source, 'Исходная копия tg-aitool'),
-                                (plan.server, 'Исходная копия telegram-mcp')):
+            for path, label in ((plan.server, 'Исходная копия telegram-mcp'),
+                                (plan.source, 'Исходная копия tg-aitool')):
                 _remove_tree(path, label)
             home = Path.home().resolve()
             if _parents_empty_dir(parent, home, plan.config, plan.store):

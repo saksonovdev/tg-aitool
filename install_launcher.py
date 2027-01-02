@@ -84,7 +84,7 @@ def owned(cli,dest):
     if not dest.is_file() or dest.stat().st_size>65536:
         return False
     data = dest.read_bytes()
-    if cli == Path.home()/OLD_WRAPPER_SOURCE and data == OLD_WRAPPER:
+    if cli.resolve() == (Path.home()/OLD_WRAPPER_SOURCE).resolve() and data == OLD_WRAPPER:
         return True
     return any(data == _render(template, cli) for template in _templates())
 

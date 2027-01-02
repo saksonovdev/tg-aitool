@@ -337,6 +337,10 @@ class UninstallBase(unittest.TestCase):
         self.launcher.write_bytes(install_launcher.OLD_WRAPPER)
         with patch.dict(os.environ, {'HOME': str(self.home)}):
             self.assertTrue(install_launcher.owned(self.source, self.launcher))
+        alias = self.home / 'alias-home'
+        alias.symlink_to(self.home, target_is_directory=True)
+        with patch.dict(os.environ, {'HOME': str(alias)}):
+            self.assertTrue(install_launcher.owned(self.source, self.launcher))
         code, output = self.run_pty(['uninstall'], ['да'])
         self.assertEqual(code, 0, output)
         self.assertFalse(os.path.lexists(self.launcher))
@@ -351,6 +355,33 @@ class UninstallBase(unittest.TestCase):
         self.assertFalse(os.path.lexists(self.store))
         self.assertFalse(os.path.lexists(self.launcher))
         self.assertTrue((self.source / 'tgai').is_file())
+
+    def test_partial_purge_server_failure_keeps_source_and_recovers(self):
+        locked = self.server / 'locked'
+        locked.mkdir()
+        (locked / 'file').write_text('keep')
+        locked.chmod(0o500)
+        def restore():
+            if locked.exists():
+                locked.chmod(0o700)
+        self.addCleanup(restore)
+        code, output = self.run_pty(['uninstall', '--purge'], ['да', 'да'])
+        self.assertNotEqual(code, 0)
+        self.assertIn('telegram-mcp', output)
+        self.assertTrue((self.source / 'tgai').is_file())
+        self.assertTrue(self.launcher.is_file())
+        help_result = subprocess.run([sys.executable, str(self.launcher), 'help'],
+                                     cwd=self.home, env=self.env, capture_output=True,
+                                     text=True, timeout=10)
+        self.assertEqual(help_result.returncode, 0, help_result.stderr)
+        locked.chmod(0o700)
+        shutil.rmtree(self.server)
+        code, output = self.run_pty(['uninstall', '--purge'], ['да', 'да'])
+        self.assertEqual(code, 0, output)
+        self.assertFalse(os.path.lexists(self.source))
+        self.assertFalse(os.path.lexists(self.launcher))
+        self.assertFalse(os.path.lexists(self.config))
+        self.assertFalse(os.path.lexists(self.store))
 
     def test_partial_purge_failure_keeps_launcher_for_retry(self):
         locked = self.config / 'locked'
