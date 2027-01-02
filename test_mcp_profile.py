@@ -217,9 +217,11 @@ class PinnedProfile(unittest.TestCase):
             self.assertNotIn('Synthetic headline', reply)
         self.assertEqual(report['entities'], [CHANNEL, 41])
         self.assertEqual(report['reads'], [[CHANNEL, [7, 8]], [41, [7, 8]]])
-        # R without W suffices. Compare the entire Markdown line, including metadata.
-        self.assertEqual(report['replies'][str(CHANNEL)],
-                         report['links'][PUBLIC][0] + '\nNot found: [8]')
+        # R without W suffices for both links. Use the independent ID read as reference.
+        post, missing = report['replies'][str(CHANNEL)].split('\n')
+        self.assertEqual(missing, 'Not found: [8]')
+        for url, peer in ((PUBLIC, '@example_news'), (INTERNAL, CHANNEL)):
+            self.assertEqual(report['links'][url], [post, [peer], [[CHANNEL, [7]]]], url)
 
     def test_links_and_revocation(self):
         from access import load_config
