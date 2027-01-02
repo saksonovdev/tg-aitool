@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: saksonovdev/telegram-mcp
-          ref: c78fdeb8388912708ba5ebd4954f1caf40ff831b
+          ref: fd31663a53ffb2d59e91f6ba0d0a4cf4bc803436
           path: vendor
           persist-credentials: false
       - name: Validate release pair

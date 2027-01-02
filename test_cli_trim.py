@@ -17,6 +17,8 @@ class PublicCommands(unittest.TestCase):
                 result=call(*args)
                 self.assertEqual(result.returncode,0)
                 self.assertIn('update',result.stdout)
+                self.assertIn('get_message_by_url',result.stdout)
+                self.assertIn('W не разрешает отправку',result.stdout)
                 self.assertNotRegex(result.stdout,r'\b(attach|bridge|rollback)\b')
             for name in ('attach','bridge','rollback'):
                 self.assertEqual(call(name).returncode,2)

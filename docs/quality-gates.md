@@ -37,7 +37,7 @@
 | Версия серверного пакета, выбор окружения и переход со старых тегов | [Подготовка слота](../test_stage.py), [миграция](../test_migrate.py) |
 | Остановка и диагностика процесса | [tmux](../test_stop.py), [doctor](../test_diagnostics.py) |
 | Изменения разрешений, навигация и отмена | [TUI](../test_picker.py), [размер окна и прокрутка](../test_small_screen.py) |
-| Параметры `_run`, шесть инструментов, чтение по ID и отказ без R | [FastMCP и FakeTelegram](../test_mcp_profile.py) |
+| Параметры `_run`, семь инструментов в v0.2.0, чтение по ID и ссылке, отказ без R и при попытке записи | [FastMCP и FakeTelegram](../test_mcp_profile.py) |
 | Архивные сценарии Bridge, отдельно от действующего сервера | [Формат](../test_content.py), [FakeTelegram](../test_read.py), [loopback](../test_bridge_local.py) |
 | Локальные ключи и действия с тестовой сессией | [Аккаунт](../test_account.py) |
 

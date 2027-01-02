@@ -1,5 +1,11 @@
 # История изменений
 
+## v0.2.0 · в разработке
+
+- В ветке [чтения по ссылке](https://github.com/saksonovdev/tg-aitool/issues/38) `tgai start` открывает седьмой инструмент — [`get_message_by_url`](docs/contracts.md#чтение-поста-по-ссылке). Нужен R на весь канал или супергруппу. Сервер возвращает один пост в Markdown. Отправка по-прежнему отключена.
+- Закреплён [`fd31663a53ff`](https://github.com/saksonovdev/telegram-mcp/commit/fd31663a53ffb2d59e91f6ba0d0a4cf4bc803436) (3.5.96). Зависимости и формат настроек кандидата v0.1.3 сохранены. [Проверка на телефоне](docs/iterations/0006-acceptance/v0.2.0.md) отложена до завершения доработок.
+- В `main` на момент ответвления и в [последнем выпуске v0.1.2](https://github.com/saksonovdev/tg-aitool/releases/tag/v0.1.2) доступны шесть инструментов. `tgai update` до публикации стабильной v0.2.0 эту ветку не установит.
+
 ## v0.1.3 · кандидат
 
 **Первое обновление с v0.1.2 после публикации:** останови MCP через `tgai stop` до подтверждения `tgai update`. Проверь версию, заново выбери чаты в `tgai permissions`, выполни `tgai start` и `tgai doctor`. Замени заголовок `Authorization` в RikkaHub. [Порядок перехода](README.md#привязка-к-аккаунту).

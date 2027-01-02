@@ -20,6 +20,8 @@ if cmd in ('help','-h','--help'):
   Система   version [--verbose] · update [--check] · doctor
 Сессия tmux: tgai status · проверка MCP: tgai doctor
 tgai start ждёт процесс MCP и ответ HTTP 401 без токена
+В MCP семь инструментов чтения, включая get_message_by_url.
+Для прямой ссылки https://t.me/ нужен R на весь канал или супергруппу.
 Перед изменением прав останови MCP: tgai stop
 Для меню tgai permissions нужно окно от 28×14
 Для запуска нужен хотя бы один чат с R. Отметка W не разрешает отправку.
@@ -160,7 +162,9 @@ elif cmd in ('start','_run'):
         env.update(
             TELEGRAM_API_ID=str(cfg['api_id']), TELEGRAM_API_HASH=cfg['api_hash'],
             TELEGRAM_SESSION_NAME=str(S), TELEGRAM_MCP_HTTP_TOKEN=key,
-            TELEGRAM_EXPOSED_TOOLS='none+get_messages,list_chats,search_messages,list_messages,get_history,get_chat',
+            TELEGRAM_EXPOSED_TOOLS=(
+                'none+get_messages,list_chats,search_messages,list_messages,get_history,get_chat,'
+                'get_message_by_url'),
             TELEGRAM_ALLOWED_CHAT_IDS=','.join(map(str,ids)), MCP_HOST='127.0.0.1', MCP_PORT='8765',
             PYTHON_DOTENV_DISABLED='1')
         os.execve(U/'.venv/bin/telegram-mcp',['telegram-mcp','--transport','http'],env)
